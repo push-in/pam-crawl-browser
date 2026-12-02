@@ -49,8 +49,9 @@
             "@test"
         ]
     },
-    "homepage": "https://github.com/push-in/pam-crawl-browser",
+    "homepage": "https://pamphp.com/packages/crawl-browser/",
     "support": {
+        "docs": "https://pamphp.com/packages/crawl-browser/",
         "issues": "https://github.com/push-in/pam-crawl-browser/issues",
         "source": "https://github.com/push-in/pam-crawl-browser"
     },

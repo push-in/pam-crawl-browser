@@ -13,7 +13,7 @@ Lightpanda or Chrome over CDP · screenshots · PDF · sessions · crawl4ai brow
 [![PHPStan level 9](https://img.shields.io/badge/PHPStan-level%209-2a5ea7)](phpstan.neon)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-[Start here](#start-here) · [Examples](examples/README.md) · [Engines](docs/engines.md) · [Features](docs/features.md) · [CLI](docs/cli.md)
+[Documentation](https://pamphp.com/packages/crawl-browser/) · [Start here](#start-here) · [Examples](examples/README.md) · [Engines](docs/engines.md) · [Features](docs/features.md) · [CLI](docs/cli.md)
 
 </div>
 
@@ -40,7 +40,7 @@ JavaScript runs, plus everything that needs a real browser (screenshots, PDF, cl
 ```bash
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
     --connect-timeout 15 --max-time 60 --max-filesize 1048576 -fsSL \
-    https://github.com/push-in/pam/releases/latest/download/install.sh | sh
+    https://pamphp.com/install | sh
 
 pam doctor
 ```
