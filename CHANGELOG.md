@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-02
+
+### Added
+- `examples/`: auto rendering, screenshot + PDF, js()/waitFor(), infinite scroll, login in one tab,
+  Lightpanda vs Chrome, network/console capture, C4A-Script.
+- `docs/`: features, engines, CLI, architecture and testing.
+
+### Changed
+- New README.
+- Requires pushinbr/pam-crawl ^0.1.3 (tab sessions survive across crawls).
+
 ## [0.1.1] - 2026-12-02
 
 ### Changed
