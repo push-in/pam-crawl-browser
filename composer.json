@@ -1,0 +1,65 @@
+{
+    "name": "pushinbr/pam-crawl-browser",
+    "description": "JavaScript renderer plugin for pushinbr/pam-crawl: headless Chrome and Lightpanda over CDP, screenshots, PDF, MHTML, sessions and crawl4ai browser parity.",
+    "type": "library",
+    "license": "Apache-2.0",
+    "keywords": [
+        "crawler",
+        "scraper",
+        "headless",
+        "chrome",
+        "lightpanda",
+        "cdp",
+        "pam",
+        "php"
+    ],
+    "require": {
+        "php": "^8.5",
+        "ext-json": "*",
+        "pushinbr/pam-browser": "^1.0",
+        "pushinbr/pam-crawl": "^0.1"
+    },
+    "suggest": {
+        "ext-gd": "Stitch very tall full-page screenshots into one PNG"
+    },
+    "require-dev": {
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^11.5"
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true,
+    "autoload": {
+        "psr-4": {
+            "Pam\\Crawl\\Browser\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Pam\\Crawl\\Browser\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "scripts": {
+        "analyse": "phpstan analyse --memory-limit=1G",
+        "test": "phpunit",
+        "verify": [
+            "@analyse",
+            "@test"
+        ]
+    },
+    "homepage": "https://github.com/push-in/pam-crawl-browser",
+    "support": {
+        "issues": "https://github.com/push-in/pam-crawl-browser/issues",
+        "source": "https://github.com/push-in/pam-crawl-browser"
+    },
+    "archive": {
+        "exclude": [
+            "/tests",
+            "/.github",
+            "/.phpstan-cache",
+            "/.phpunit.cache"
+        ]
+    }
+}

@@ -1,0 +1,8 @@
+parameters:
+    level: 9
+    paths:
+        - src
+        - tests
+    excludePaths:
+        - tests/fixtures
+    tmpDir: .phpstan-cache

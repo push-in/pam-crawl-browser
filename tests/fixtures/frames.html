@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Frames and shadow</title></head>
+<body>
+<h1>Host page</h1>
+<iframe src="/frame-child.html" width="400" height="200"></iframe>
+<div id="host"></div>
+<script>
+var root = document.getElementById('host').attachShadow({mode: 'closed'});
+root.innerHTML = '<p>Text inside a closed shadow root</p>';
+</script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Infinite scroll</title>
+<style>.item{height:300px;border-bottom:1px solid #ccc}</style></head>
+<body>
+<h1>Infinite feed</h1>
+<div id="feed"></div>
+<script>
+var n = 0;
+function more() {
+  var feed = document.getElementById('feed');
+  for (var i = 0; i < 5 && n < 30; i++) {
+    n++;
+    var d = document.createElement('div');
+    d.className = 'item';
+    d.textContent = 'Feed item number ' + n;
+    feed.appendChild(d);
+  }
+}
+more();
+window.addEventListener('scroll', function () {
+  if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 100) { more(); }
+});
+</script>
+</body>
+</html>

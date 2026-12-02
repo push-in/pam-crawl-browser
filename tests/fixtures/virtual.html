@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Virtual list</title>
+<style>#list{height:200px;overflow-y:auto;position:relative}.row{height:40px}#spacer{height:4000px}</style></head>
+<body>
+<h1>Virtual list</h1>
+<div id="list"></div>
+<script>
+// Twitter-like recycling: only the rows in view exist in the DOM.
+var total = 100, rowH = 40, list = document.getElementById('list');
+function draw() {
+  var first = Math.floor(list.scrollTop / rowH);
+  var html = '<div style="height:' + (first * rowH) + 'px"></div>';
+  for (var i = first; i < Math.min(total, first + 5); i++) {
+    html += '<div class="row">Virtual row ' + (i + 1) + '</div>';
+  }
+  html += '<div style="height:' + ((total - first - 5) * rowH) + 'px"></div>';
+  list.innerHTML = html;
+}
+list.addEventListener('scroll', draw);
+draw();
+</script>
+</body>
+</html>

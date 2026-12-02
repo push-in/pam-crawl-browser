@@ -1,0 +1,24 @@
+PAM Crawl Browser
+Copyright 2026 Push-in
+
+This product includes software developed by UncleCode (https://x.com/unclecode)
+as part of the Crawl4AI project (https://github.com/unclecode/crawl4ai).
+
+PAM Crawl Browser is an independent PHP re-implementation of Crawl4AI's browser
+features, Copyright 2024 UncleCode, licensed under the Apache License, Version 2.0
+(with its attribution requirement). The JavaScript snippets in resources/js
+(remove_overlay_elements.js, remove_consent_popups.js, update_image_dimensions.js,
+flatten_shadow_dom.js, navigator_overrider.js) are copied from Crawl4AI's
+crawl4ai/js_snippet directory; the page-processing order, smart wait_for,
+full-page scan, virtual-scroll merge, iframe inlining and chunked screenshot
+behaviour are ported from crawl4ai/async_crawler_strategy.py.
+
+PAM Crawl Browser is not affiliated with, authorized by, maintained by, sponsored
+by, or endorsed by the Crawl4AI project or its authors.
+
+Lightpanda (https://lightpanda.io, https://github.com/lightpanda-io/browser) is
+licensed under the GNU Affero General Public License v3.0. This package does not
+bundle, copy, link or modify any Lightpanda code: it only starts a separately
+installed `lightpanda` executable, when present, and talks to it over the Chrome
+DevTools Protocol, like any other CDP client. Google Chrome and Chromium are
+likewise used as separately installed programs.

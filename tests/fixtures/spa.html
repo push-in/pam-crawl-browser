@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>SPA shell</title></head>
+<body>
+<div id="root"></div>
+<script>
+setTimeout(function () {
+  document.title = 'SPA Loaded';
+  var root = document.getElementById('root');
+  root.innerHTML = '<main><h1>Rendered by JavaScript</h1>'
+    + '<p>The quick brown fox was injected client side after a timeout, which a plain HTTP crawler never sees.</p>'
+    + '<p>Second paragraph of client rendered content so the page has real text.</p>'
+    + '<a href="/static.html">Static page</a></main>';
+  console.log('spa ready');
+}, 300);
+</script>
+</body>
+</html>

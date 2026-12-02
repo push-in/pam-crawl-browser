@@ -1,0 +1,38 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-02
+
+### Added
+- crwl browser commands for the core CLI (`Manage\Cli`): `crawl browser status|start|stop|view|restart`
+  (persistent builtin CDP Chrome with a state file; stop signals only the saved, verified PID),
+  `crawl cdp`, `crawl profiles create|list|delete` (with `storage_state.json`) and `crawl shrink`
+  (crawl4ai's keep lists per level).
+- `wss://` / `https://` CDP endpoints over a verified TLS channel (SNI, optional `cdpCaFile`).
+- Network response bodies (`extra['networkBodies' => true]`) with per-body and total caps,
+  binary bodies only on request.
+- Cross-origin iframe inlining with `processIframes` (`Target.setAutoAttach` + flatten for OOPIFs).
+- `BrowserRenderer`, the `Pam\Crawl\Render\Renderer` for pushinbr/pam-crawl: found by the core
+  automatically (`BrowserRenderer::fromOptions()`), or built explicitly with `chrome()`,
+  `lightpanda()`, `connect(ws://...)` and `BrowserConfig`.
+- Engines: headless Google Chrome/Chromium on the GPU (ANGLE + EGL, never SwiftShader),
+  Lightpanda (`lightpanda serve`, one CDP connection per tab), and remote CDP endpoints;
+  `auto` picks Lightpanda when nothing needs Chrome, with per-request fallback to Chrome.
+- Parallel tabs in one PHP process: bounded tab pool per engine, cooperative scheduler,
+  non-blocking CDP commands on top of pam-browser's Connection, tab recycling, sessions
+  (`sessionId`, `killSession()`), responses yielded as they complete.
+- crawl4ai browser parity: `wait_until`, `page_timeout`, smart `wait_for` (css:/js:/auto),
+  `js_code` and `js_code_before_wait` with results, init scripts, `delay_before_return_html`,
+  `wait_for_images`, full-page scan, virtual scroll merge, iframe inlining, shadow DOM
+  flattening, overlay and consent-popup removal (crawl4ai scripts), user simulation, stealth,
+  resource blocking, viewport/mobile/device scale, locale, timezone, geolocation, user agent,
+  extra headers and cookies from the crawl, proxy with authentication, persistent profiles,
+  screenshots (tall pages captured in chunks and stitched), PDF, MHTML, network and console
+  capture, downloads, main-document status, headers and redirects.
+- Settle step: waits until the network and the DOM are quiet, so SPAs render without a
+  `wait_for` (`extra['settle' => false]` for crawl4ai's exact timing).
+- Unit tests for the pure logic and integration tests against real Chrome and Lightpanda
+  with a local fixture server; phpstan level 9; CI on PHP 8.5.

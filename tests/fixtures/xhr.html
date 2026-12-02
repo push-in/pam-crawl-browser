@@ -1,0 +1,6 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>XHR</title></head>
+<body><div id="out">waiting</div>
+<script>
+fetch('/frame-child.html').then(function (r) { return r.text(); }).then(function (t) { document.getElementById('out').textContent = 'fetched ' + t.length; }, function () { document.getElementById('out').textContent = 'fetch blocked'; });
+</script></body></html>
