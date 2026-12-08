@@ -30,6 +30,19 @@ jobs:
           coverage: none
       - uses: browser-actions/setup-chrome@v1
         id: chrome
+      # Ubuntu 24.04 and later block unprivileged user namespaces for binaries
+      # without an AppArmor profile. The downloaded Chromium then falls back to
+      # its SUID helper, which is not installed setuid, and aborts before CDP.
+      # Lifting the restriction on this throwaway VM keeps the tests on
+      # Chromium's own sandbox instead of --no-sandbox.
+      - name: Allow user namespaces for Chromium's sandbox
+        run: |
+          knob=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          if [ -e "$knob" ]; then
+            echo "before: $(cat "$knob")"
+            echo 0 | sudo tee "$knob" >/dev/null
+            echo "after: $(cat "$knob")"
+          fi
       - run: echo "PAM_CRAWL_CHROME=${{ steps.chrome.outputs.chrome-path }}" >> "$GITHUB_ENV"
       - run: composer update --no-interaction --no-progress
       - run: composer test
