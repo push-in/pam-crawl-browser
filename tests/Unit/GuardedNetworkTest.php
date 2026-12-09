@@ -4,10 +4,18 @@ declare(strict_types=1);
 
 namespace Pam\Crawl\Browser\Tests\Unit;
 
+use Pam\Browser\Connection;
+use Pam\Browser\Transport\Transport;
 use Pam\Crawl\Browser\BrowserConfig;
+use Pam\Crawl\Browser\Cdp\Channel;
+use Pam\Crawl\Browser\Cdp\Client;
 use Pam\Crawl\Browser\CommandPlan;
+use Pam\Crawl\Browser\Engine;
 use Pam\Crawl\Browser\Engine\ChromeEngine;
+use Pam\Crawl\Browser\Engine\LightpandaEngine;
 use Pam\Crawl\Browser\GuardedNetwork;
+use Pam\Crawl\Browser\PageState;
+use Pam\Crawl\Browser\Tab;
 use Pam\Crawl\Render\RenderOptions;
 use PHPUnit\Framework\TestCase;
 
@@ -116,5 +124,146 @@ final class GuardedNetworkTest extends TestCase
         self::assertSame(12.0, $config->guardTimeout);
         self::assertFalse(BrowserConfig::fromOptions(new RenderOptions(extra: ['urlGuard' => 'not a closure']))->guarded());
         self::assertTrue($config->with(['tabs' => 2])->guarded());
+    }
+
+    public function testARequestBodyOverTheLimitFailsBeforeAnyTransfer(): void
+    {
+        [$tab, $sent] = self::tab();
+        $network = new GuardedNetwork(static fn (string $url): string => $url, maxBodyBytes: 1024, maxBufferedBytes: 4096);
+
+        $network->start($tab, self::post('r1', 1025));
+
+        self::assertSame([['Fetch.failRequest', 'r1', 'Aborted']], self::fired($sent));
+        self::assertFalse($network->pending());
+        $network->close();
+    }
+
+    public function testRequestBodiesCountAgainstTheMemoryBoundUntilTheirTransferEnds(): void
+    {
+        [$tab, $sent] = self::tab();
+        $network = new GuardedNetwork(static fn (string $url): string => $url, maxBodyBytes: 2048, maxBufferedBytes: 3000);
+
+        $network->start($tab, self::post('r1', 1200));
+        $network->start($tab, self::post('r2', 1200));
+        $network->start($tab, self::post('r3', 1200)); // 3600 bytes would be held
+        $network->start($tab, self::post('r4', 600)); // still fits: 3000
+
+        self::assertSame([['Fetch.failRequest', 'r3', 'Aborted']], self::fired($sent));
+        self::assertTrue($network->pending());
+        $network->forget($tab); // the tab closed: its bodies are released
+        $network->start($tab, self::post('r5', 2048));
+        self::assertSame([['Fetch.failRequest', 'r3', 'Aborted']], self::fired($sent));
+        $network->close();
+    }
+
+    public function testWaitingRequestsKeepTheirBodiesWithinTheBound(): void
+    {
+        [$tab, $sent] = self::tab();
+        $network = new GuardedNetwork(static fn (string $url): string => $url, maxBodyBytes: 2048, maxBufferedBytes: 3000);
+        for ($i = 0; $i < GuardedNetwork::MAX_TRANSFERS; $i++) {
+            $network->start($tab, ['requestId' => 'g'.$i, 'request' => ['url' => 'http://127.0.0.1:9/'.$i, 'method' => 'GET']]);
+        }
+
+        $network->start($tab, self::post('w1', 2000)); // all transfers busy: waits, and its body counts
+        $network->start($tab, self::post('w2', 2000));
+
+        self::assertSame([['Fetch.failRequest', 'w2', 'Aborted']], self::fired($sent));
+        $network->forget($tab);
+        $network->start($tab, self::post('w3', 2000));
+        self::assertCount(1, self::fired($sent));
+        $network->close();
+    }
+
+    public function testChromeIsAskedToLeaveRequestBodiesOutOfNetworkEvents(): void
+    {
+        self::assertSame(['maxPostDataSize' => PageState::MAX_POST_DATA], ChromeEngine::networkParams());
+        self::assertSame([], LightpandaEngine::networkParams());
+    }
+
+    /**
+     * A paused POST to a discard address with a body of $bytes bytes (no transfer is ever driven here).
+     *
+     * @return array<string, mixed>
+     */
+    private static function post(string $requestId, int $bytes): array
+    {
+        return ['requestId' => $requestId, 'request' => [
+            'url' => 'http://127.0.0.1:9/post',
+            'method' => 'POST',
+            'postDataEntries' => [['bytes' => base64_encode(str_repeat('a', $bytes))]],
+        ]];
+    }
+
+    /**
+     * A tab whose client records what it sends.
+     *
+     * @return array{Tab, \ArrayObject<int, array<string, mixed>>}
+     */
+    private static function tab(): array
+    {
+        $sent = new \ArrayObject();
+        $transport = new class($sent) implements Transport {
+            /** @param \ArrayObject<int, array<string, mixed>> $sent */
+            public function __construct(private readonly \ArrayObject $sent)
+            {
+            }
+
+            public function send(string $payload): void
+            {
+                $message = json_decode($payload, true, flags: JSON_THROW_ON_ERROR);
+                $this->sent->append(is_array($message) ? $message : []);
+            }
+
+            public function receive(float $timeoutSeconds): ?string
+            {
+                return null;
+            }
+
+            public function close(): void
+            {
+            }
+        };
+        $client = \Closure::bind(static function (Transport $transport): Client {
+            $channel = new Channel($transport);
+
+            return new Client(new Connection($channel), $channel, 'ws://127.0.0.1:9/devtools/browser/test');
+        }, null, Client::class)($transport);
+        $engine = new class(new BrowserConfig()) extends Engine {
+            public function name(): string
+            {
+                return 'chrome';
+            }
+
+            public function openTab(): Tab
+            {
+                throw new \LogicException('not used');
+            }
+
+            public function clients(): array
+            {
+                return [];
+            }
+
+            protected function shutdown(): void
+            {
+            }
+        };
+
+        return [new Tab($engine, $client, 'target-1', 'session-1'), $sent];
+    }
+
+    /**
+     * @param \ArrayObject<int, array<string, mixed>> $sent
+     * @return list<array{string, mixed, mixed}> method, requestId and errorReason of each command
+     */
+    private static function fired(\ArrayObject $sent): array
+    {
+        $out = [];
+        foreach ($sent as $message) {
+            $params = is_array($message['params'] ?? null) ? $message['params'] : [];
+            $out[] = [is_string($message['method'] ?? null) ? $message['method'] : '', $params['requestId'] ?? null, $params['errorReason'] ?? null];
+        }
+
+        return $out;
     }
 }

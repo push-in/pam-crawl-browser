@@ -16,14 +16,17 @@ namespace Pam\Crawl\Browser;
  * which requests the next URL through Fetch, and so through the guard, again.
  *
  * Transfers run concurrently on one curl multi handle that the engine drives from pump(),
- * within bounds a page cannot raise: 32 transfers, 512 waiting requests, 16 MiB per body
- * and 64 MiB of bodies in memory at once (a request over a bound fails with Aborted).
+ * within bounds a page cannot raise: 32 transfers, 512 waiting requests, 16 MiB per request
+ * or response body and 64 MiB of request and response bodies in memory at once, waiting
+ * requests included (a request over a bound fails with Aborted). Chrome sends a request body
+ * inside Fetch.requestPaused (twice: postData and postDataEntries), so a waiting request keeps
+ * only the parsed request, never the event.
  */
 final class GuardedNetwork
 {
-    /** a fulfilled body travels base64-encoded inside one CDP message */
+    /** per request or response body: a fulfilled body travels base64-encoded inside one CDP message */
     public const int MAX_BODY_BYTES = 16 * 1024 * 1024;
-    /** bodies of all transfers in memory at once: a page cannot make PHP hold more */
+    /** request and response bodies of all transfers, waiting ones included: a page cannot make PHP hold more */
     public const int MAX_BUFFERED_BYTES = 64 * 1024 * 1024;
     public const int MAX_TRANSFERS = 32;
     /** paused requests waiting for a transfer; more fail at once */
@@ -40,11 +43,11 @@ final class GuardedNetwork
     ];
 
     private ?\CurlMultiHandle $multi = null;
-    /** @var array<int, array{tab: Tab, requestId: string, handle: \CurlHandle, head: list<string>, body: string, overflow: bool}> */
+    /** @var array<int, array{tab: Tab, requestId: string, handle: \CurlHandle, head: list<string>, body: string, sent: int, overflow: bool}> */
     private array $transfers = [];
-    /** @var list<array{Tab, array<string, mixed>}> paused requests waiting for a free transfer */
+    /** @var list<array{Tab, string, array{url: string, method: string, headers: list<string>, body: ?string}}> paused requests waiting for a free transfer */
     private array $waiting = [];
-    /** body bytes held by the transfers in flight */
+    /** body bytes held: request bodies of waiting and running transfers, response bodies received so far */
     private int $buffered = 0;
 
     /**
@@ -78,12 +81,16 @@ final class GuardedNetwork
             $tab->fire('Fetch.failRequest', ['requestId' => $requestId, 'errorReason' => 'AccessDenied']);
             return;
         }
-        if (count($this->transfers) >= self::MAX_TRANSFERS) {
-            if (count($this->waiting) >= self::MAX_WAITING) {
-                $tab->fire('Fetch.failRequest', ['requestId' => $requestId, 'errorReason' => 'Aborted']);
-                return;
-            }
-            $this->waiting[] = [$tab, $paused];
+        $size = strlen($request['body'] ?? '');
+        $saturated = count($this->transfers) >= self::MAX_TRANSFERS;
+        if ($size > $this->maxBodyBytes || $this->buffered + $size > $this->maxBufferedBytes
+            || ($saturated && count($this->waiting) >= self::MAX_WAITING)) {
+            $tab->fire('Fetch.failRequest', ['requestId' => $requestId, 'errorReason' => 'Aborted']);
+            return;
+        }
+        $this->buffered += $size; // until the transfer ends
+        if ($saturated) {
+            $this->waiting[] = [$tab, $requestId, $request];
             return;
         }
         $this->launch($tab, $requestId, $request);
@@ -113,7 +120,7 @@ final class GuardedNetwork
             if ($transfer === null) {
                 continue;
             }
-            $this->buffered -= strlen($transfer['body']);
+            $this->buffered -= strlen($transfer['body']) + $transfer['sent'];
             $tab = $transfer['tab'];
             if ($info['result'] !== CURLE_OK || $transfer['overflow']) {
                 $tab->fire('Fetch.failRequest', ['requestId' => $transfer['requestId'], 'errorReason' => $transfer['overflow'] ? 'Aborted' : 'Failed']);
@@ -137,11 +144,19 @@ final class GuardedNetwork
                 if ($this->multi !== null) {
                     curl_multi_remove_handle($this->multi, $transfer['handle']);
                 }
-                $this->buffered -= strlen($transfer['body']);
+                $this->buffered -= strlen($transfer['body']) + $transfer['sent'];
                 unset($this->transfers[$id]);
             }
         }
-        $this->waiting = array_values(array_filter($this->waiting, static fn (array $w): bool => $w[0] !== $tab));
+        $kept = [];
+        foreach ($this->waiting as $entry) {
+            if ($entry[0] === $tab) {
+                $this->buffered -= strlen($entry[2]['body'] ?? '');
+            } else {
+                $kept[] = $entry;
+            }
+        }
+        $this->waiting = $kept;
     }
 
     public function close(): void
@@ -249,7 +264,7 @@ final class GuardedNetwork
     {
         $handle = curl_init();
         $id = spl_object_id($handle);
-        $this->transfers[$id] = ['tab' => $tab, 'requestId' => $requestId, 'handle' => $handle, 'head' => [], 'body' => '', 'overflow' => false];
+        $this->transfers[$id] = ['tab' => $tab, 'requestId' => $requestId, 'handle' => $handle, 'head' => [], 'body' => '', 'sent' => strlen($request['body'] ?? ''), 'overflow' => false];
         $options = [
             CURLOPT_URL => $request['url'],
             CURLOPT_CUSTOMREQUEST => $request['method'],
@@ -313,15 +328,12 @@ final class GuardedNetwork
     private function startWaiting(): void
     {
         while ($this->waiting !== [] && count($this->transfers) < self::MAX_TRANSFERS) {
-            [$tab, $paused] = array_shift($this->waiting);
+            [$tab, $requestId, $request] = array_shift($this->waiting);
             if ($tab->closed) {
+                $this->buffered -= strlen($request['body'] ?? '');
                 continue;
             }
-            $requestId = $paused['requestId'] ?? null;
-            $request = self::request($paused);
-            if (is_string($requestId) && $request !== null) {
-                $this->launch($tab, $requestId, $request);
-            }
+            $this->launch($tab, $requestId, $request);
         }
     }
 }

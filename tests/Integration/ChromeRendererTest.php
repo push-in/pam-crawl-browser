@@ -89,6 +89,24 @@ final class ChromeRendererTest extends TestCase
         self::assertFalse($js[2]['success']);
     }
 
+    public function testARequestBodyLargerThanACdpMessageDoesNotBreakTheRenderer(): void
+    {
+        // Network.enable without maxPostDataSize made Chrome copy this 12 MiB body into an
+        // ~88 MiB Network.requestWillBeSent event: over the 64 MiB CDP message limit, that
+        // render threw and every later render on the renderer threw too
+        $r = self::one('post-body.html', ['js' => ['return await window.postResult']]);
+        self::assertNull($r->error, (string) $r->error);
+        $js = $r->artifacts['js'] ?? null;
+        self::assertIsArray($js);
+        self::assertSame(200, $js[0] ?? null);
+
+        $after = self::one('spa.html', ['js' => ['return document.title']]);
+        self::assertNull($after->error, (string) $after->error);
+        $js = $after->artifacts['js'] ?? null;
+        self::assertIsArray($js);
+        self::assertSame('SPA Loaded', $js[0] ?? null);
+    }
+
     public function testParallelTabsYieldEveryPage(): void
     {
         $renderer = self::$renderer ?? throw new \LogicException();

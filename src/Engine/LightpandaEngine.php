@@ -25,6 +25,12 @@ final class LightpandaEngine extends Engine
     /** @var array<int, Client> by spl id */
     private array $clients = [];
 
+    /** Lightpanda implements a subset of CDP: Network.enable keeps no parameters there. */
+    public static function networkParams(): array
+    {
+        return [];
+    }
+
     public function __construct(BrowserConfig $config)
     {
         parent::__construct($config);
