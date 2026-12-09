@@ -136,6 +136,33 @@ final class ChromeRendererTest extends TestCase
         self::assertLessThan(16 * 1024 * 1024, $kept, sprintf('%.1f MiB of console events stayed in memory', $kept / 1048576));
     }
 
+    public function testChromeSpeaksCdpOverItsPipeAndOpensNoDebuggingPort(): void
+    {
+        // #137: a debugging port on 127.0.0.1 lets any local account drive the browser
+        $renderer = BrowserRenderer::chrome(new BrowserConfig(tabs: 1));
+        try {
+            foreach ($renderer->render([new Request(self::url('spa.html'))], (new RenderOptions())->with(['js' => ['return document.title']])) as $response) {
+                self::assertNull($response->error, (string) $response->error);
+            }
+            $pid = self::chromePid($renderer);
+            self::assertGreaterThan(0, $pid);
+            $engine = (new \ReflectionProperty(BrowserRenderer::class, 'chrome'))->getValue($renderer);
+            self::assertInstanceOf(ChromeEngine::class, $engine);
+            $process = (new \ReflectionProperty(ChromeEngine::class, 'process'))->getValue($engine);
+            self::assertInstanceOf(\Pam\Browser\Chromium\BrowserProcess::class, $process);
+            self::assertNull($process->webSocketUrl);
+            self::assertFileDoesNotExist($process->userDataDirectory.'/DevToolsActivePort');
+            $cmdline = @file_get_contents('/proc/'.$pid.'/cmdline');
+            if (is_string($cmdline)) {
+                $arguments = explode("\0", $cmdline);
+                self::assertContains('--remote-debugging-pipe', $arguments);
+                self::assertSame([], preg_grep('/^--remote-debugging-(port|address)/', $arguments));
+            }
+        } finally {
+            $renderer->close();
+        }
+    }
+
     public function testANewChromeStartsWhenTheOldOneDied(): void
     {
         $renderer = BrowserRenderer::chrome(new BrowserConfig(tabs: 1));

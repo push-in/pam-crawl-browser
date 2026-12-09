@@ -16,7 +16,7 @@
     "require": {
         "php": "^8.5",
         "ext-json": "*",
-        "pushinbr/pam-browser": "^1.0.4",
+        "pushinbr/pam-browser": "^1.1",
         "pushinbr/pam-crawl": "^0.1.3"
     },
     "suggest": {
