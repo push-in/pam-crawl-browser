@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-09
+
 ### Security
 - The Chrome engine speaks CDP over the browser's pipe (`--remote-debugging-pipe`, from
   `pushinbr/pam-browser` 1.1, now required) instead of a debugging port on 127.0.0.1. The
