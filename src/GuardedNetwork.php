@@ -239,7 +239,6 @@ final class GuardedNetwork
             CURLOPT_CUSTOMREQUEST => $request['method'],
             CURLOPT_HTTPHEADER => $request['headers'],
             CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_PROTOCOLS_STR => 'http,https',
             CURLOPT_ACCEPT_ENCODING => '',
             CURLOPT_NOSIGNAL => true,
             CURLOPT_CONNECTTIMEOUT_MS => (int) (min($this->timeout, 15.0) * 1000),
@@ -272,6 +271,12 @@ final class GuardedNetwork
                 return strlen($data);
             },
         ];
+        // CURLOPT_PROTOCOLS_STR needs libcurl 7.85 (PAM's PHP links 7.81)
+        if (defined('CURLOPT_PROTOCOLS_STR')) {
+            $options[CURLOPT_PROTOCOLS_STR] = 'http,https';
+        } else {
+            $options[CURLOPT_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+        }
         if ($request['method'] === 'HEAD') {
             $options[CURLOPT_NOBODY] = true;
         }
