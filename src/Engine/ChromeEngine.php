@@ -42,6 +42,12 @@ final class ChromeEngine extends Engine
         '--no-default-browser-check',
     ];
 
+    /** with a URL guard: Chrome resolves nothing and WebRTC sends no UDP of its own */
+    public const array GUARD_ARGS = [
+        '--host-resolver-rules=MAP * ~NOTFOUND',
+        '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+    ];
+
     private ?BrowserProcess $process = null;
     private ?Client $client = null;
 
@@ -114,16 +120,24 @@ final class ChromeEngine extends Engine
         if (!$config->verifyTls) {
             $args[] = '--ignore-certificate-errors';
         }
-        if ($config->proxy !== null) {
+        if ($config->guarded()) {
+            // Nothing resolves (IP literals and WebSockets included): pages reach the network
+            // only through Fetch and GuardedNetwork, which also uses the proxy.
+            array_push($args, ...self::GUARD_ARGS);
+        } elseif ($config->proxy !== null) {
             $args[] = '--proxy-server='.self::proxyServer($config->proxy);
         }
         if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
             $args[] = '--no-sandbox';
         }
         foreach ($config->chromeArgs as $arg) {
-            if ($arg !== '' && !in_array($arg, $args, true)) {
-                $args[] = $arg;
+            if ($arg === '' || in_array($arg, $args, true)) {
+                continue;
             }
+            if ($config->guarded() && preg_match('/^--(host-resolver-rules|host-rules|proxy-|force-webrtc-ip-handling-policy|webrtc-ip-handling-policy)/i', $arg) === 1) {
+                continue; // would reopen the network the guard closed
+            }
+            $args[] = $arg;
         }
         return $args;
     }

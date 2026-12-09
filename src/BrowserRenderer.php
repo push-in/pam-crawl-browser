@@ -99,7 +99,9 @@ final class BrowserRenderer implements Renderer
         $lightpandaOk = $this->lightpanda !== null || LightpandaEngine::locate($config->lightpandaPath) !== null;
         $queue = [];
         foreach ($requests as $request) {
-            $queue[] = ['request' => $request, 'engine' => self::selectEngine($engineName, $options, $lightpandaOk, $config->lightpandaCapture), 'attempt' => 0];
+            $engine = self::selectEngine($engineName, $options, $lightpandaOk, $config->lightpandaCapture);
+            // with a URL guard only the local Chrome engine can keep pages off the network
+            $queue[] = ['request' => $request, 'engine' => $config->guarded() && $engine === 'lightpanda' ? 'chrome' : $engine, 'attempt' => 0];
         }
         $scheduler = new Scheduler();
         $sessionKey = $options->sessionId;

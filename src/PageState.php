@@ -13,6 +13,9 @@ use Pam\Browser\Protocol\Event;
  */
 final class PageState
 {
+    /** request body bytes kept by network capture (and asked of Chrome, Engine::networkParams()) */
+    public const int MAX_POST_DATA = 65_536;
+
     public float $startedAt;
     public ?string $loaderId = null;
     public string $url = '';
@@ -202,7 +205,7 @@ final class PageState
                 'url' => $url,
                 'method' => self::str($request['method'] ?? 'GET'),
                 'headers' => is_array($request['headers'] ?? null) ? $request['headers'] : [],
-                'post_data' => is_string($request['postData'] ?? null) ? substr($request['postData'], 0, 65_536) : null,
+                'post_data' => is_string($request['postData'] ?? null) ? substr($request['postData'], 0, self::MAX_POST_DATA) : null,
                 'resource_type' => strtolower($type),
                 'is_navigation_request' => $type === 'Document',
                 'request_id' => $id,

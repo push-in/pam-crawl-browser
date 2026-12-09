@@ -25,9 +25,19 @@ final class LightpandaEngine extends Engine
     /** @var array<int, Client> by spl id */
     private array $clients = [];
 
+    /** Lightpanda implements a subset of CDP: Network.enable keeps no parameters there. */
+    public static function networkParams(): array
+    {
+        return [];
+    }
+
     public function __construct(BrowserConfig $config)
     {
         parent::__construct($config);
+        if ($config->guarded()) {
+            // its command line is not ours: names would still resolve and WebSockets connect
+            throw new EngineUnavailable('Lightpanda cannot enforce the URL guard; use the local Chrome engine.');
+        }
         $binary = self::locate($config->lightpandaPath);
         if ($binary === null) {
             throw new EngineUnavailable('Lightpanda was not found: put the binary at ~/.local/share/pam-crawl/bin/lightpanda or set extra["lightpandaPath"] / PAM_CRAWL_LIGHTPANDA.');

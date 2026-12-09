@@ -55,3 +55,34 @@ over CDP: out-of-process (cross-site) frames through `Target.setAutoAttach` sess
 (`flatten`), same-site cross-origin frames through an isolated world. Each becomes
 `div.extracted-iframe-content-N[data-cross-origin]`; `artifacts['iframes']` reports
 `inlined`, `skipped` and `crossOrigin`.
+
+## URL guard (untrusted URLs)
+
+pam-crawl's API server and MCP tools render URLs that someone else chose. Checking the URL
+before navigation is not enough there: the page itself can name an internal address in a
+redirect, an image, a `fetch()` or a WebSocket, and a public host name can resolve to
+`127.0.0.1` or to a cloud metadata address. With `BrowserConfig::$urlGuard` (pam-crawl passes
+its `UrlGuard` in `RenderOptions::$extra['urlGuard']` and `['guardCurlOptions']`):
+
+- Chrome starts with `--host-resolver-rules="MAP * ~NOTFOUND"` and
+  `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`: it resolves nothing and
+  connects nowhere by itself, IP literals and WebSockets included. Arguments in
+  `chromeArgs` that would change the resolver, the proxy or the WebRTC policy are dropped.
+- Every request a page makes is paused with `Fetch` and handed to `GuardedNetwork`: the URL
+  goes through the guard, then curl fetches it with the guard's curl options (pam-crawl
+  re-checks the connected peer address in `CURLOPT_PREREQFUNCTION`) and the response is
+  fulfilled. A refused URL fails with `AccessDenied`. Redirects come back to Chrome, which
+  requests the next URL through the guard again. A page gets at most 32 transfers at a
+  time, 16 MiB per body and 64 MiB of bodies in memory; a request over a bound fails.
+- Lightpanda and remote CDP browsers cannot be kept off the network this way, so they are
+  unavailable while a guard is set (`auto` picks Chrome).
+
+Cookies keep working: Chrome stores the `Set-Cookie` of fulfilled responses and puts its
+cookies in the request headers curl sends. What changes for pages: WebSockets and WebRTC do
+not connect, and a request that `Fetch` does not pause (for example a subresource of an
+out-of-process iframe) fails instead of reaching the network, because Chrome resolves
+nothing. Sites also get the headers the page's request carries, sent by curl, without the
+ones Chrome's network stack adds (`Accept-Language`, `Sec-Fetch-*`), so a site that picks a
+language from `Accept-Language` or a firewall that expects `Sec-Fetch-*` may answer
+differently than to a plain Chrome. The guard is meant for URLs you do not trust; crawls of your own sites do not need it.
+

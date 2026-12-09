@@ -1,0 +1,5 @@
+<!doctype html><html><head><title>Post body</title></head><body>post body page<script>
+// 12 MiB of zeros: Chrome escapes each byte as \u0000 when it copies a body into a CDP event
+window.postResult = fetch('/static.html', {method: 'POST', body: new Uint8Array(12 * 1024 * 1024)})
+  .then(r => r.status, e => 'failed: ' + e);
+</script></body></html>

@@ -4,6 +4,27 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.4] - 2026-12-09
+
+### Security
+- URL guard for untrusted URLs (`BrowserConfig::$urlGuard`, `$guardCurlOptions`; from
+  `RenderOptions::$extra['urlGuard']`): Chrome starts with `--host-resolver-rules="MAP * ~NOTFOUND"`
+  and no WebRTC UDP of its own, and every request of a page is paused with `Fetch`, checked by
+  the guard and fetched with curl under the guard's curl options (`GuardedNetwork`). Before,
+  only the first URL was checked: a public name resolving to an internal address, a redirect,
+  a subresource, a `fetch()` or a WebSocket reached internal services from pam-crawl's
+  `/screenshot`, `/pdf` and `/execute_js`. Lightpanda and remote CDP browsers are unavailable
+  while a guard is set. A page gets at most 32 guarded transfers at a time, 512 waiting
+  requests, 16 MiB per request or response body and 64 MiB of request and response bodies in
+  memory, waiting requests included.
+
+### Fixed
+- A page that POSTed a large body (about 9 MiB of binary data, as an `ArrayBuffer`) broke the
+  renderer for good: Chrome copied the body into `Network.requestWillBeSent`, past the 64 MiB
+  CDP message limit, and every later render threw. `Network.enable` now asks Chrome for at most
+  64 KiB of post data, which is what network capture keeps; `post_data` of a larger body is now
+  `null` instead of its first 64 KiB.
+
 ## [0.1.3] - 2026-12-02
 
 ### Changed

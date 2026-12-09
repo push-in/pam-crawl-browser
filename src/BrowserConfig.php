@@ -56,6 +56,18 @@ final readonly class BrowserConfig
         public bool $fallbackToChrome = true,
         /** extra CA bundle trusted for wss:// / https:// CDP endpoints (certificates are always verified) */
         public ?string $cdpCaFile = null,
+        /**
+         * pam-crawl's URL guard (throws \InvalidArgumentException for a refused URL). When set,
+         * Chrome resolves and connects nothing itself and every request of a page is fetched
+         * through the guard (GuardedNetwork); engines that cannot enforce it are unavailable.
+         *
+         * @var (\Closure(string): mixed)|null
+         */
+        public ?\Closure $urlGuard = null,
+        /** @var array<int, mixed> curl options of every guarded fetch (the guard's peer-address check) */
+        public array $guardCurlOptions = [],
+        /** seconds a guarded fetch may take */
+        public float $guardTimeout = 30.0,
     ) {
     }
 
@@ -91,7 +103,16 @@ final readonly class BrowserConfig
             lightpandaCapture: (bool) ($x['lightpandaCapture'] ?? false),
             fallbackToChrome: (bool) ($x['fallbackToChrome'] ?? true),
             cdpCaFile: $str('cdpCaFile'),
+            urlGuard: ($x['urlGuard'] ?? null) instanceof \Closure ? $x['urlGuard'] : null,
+            guardCurlOptions: is_array($x['guardCurlOptions'] ?? null) ? $x['guardCurlOptions'] : [],
+            guardTimeout: is_numeric($x['timeout'] ?? null) && (float) $x['timeout'] > 0 ? min(120.0, (float) $x['timeout']) : 30.0,
         );
+    }
+
+    /** Whether pages may only reach the network through the URL guard. */
+    public function guarded(): bool
+    {
+        return $this->urlGuard !== null;
     }
 
     /** @param array<string, mixed> $changes */

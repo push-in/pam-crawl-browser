@@ -161,6 +161,13 @@ Crawl::url('https://example.com/account')->tab('alice')->get();
 | ⌨️ [CLI](docs/cli.md) | builtin browser, `crawl cdp`, profiles, `shrink` |
 | 🏗️ [Architecture and testing](docs/architecture.md) | how it works, running the tests |
 
+## Untrusted URLs
+
+When the URL comes from someone else (an API, an MCP tool), set a URL guard: Chrome then
+resolves and connects nothing by itself, and every request of the page goes through the
+guard (see [URL guard](docs/engines.md#url-guard-untrusted-urls)). pam-crawl's server and MCP
+tools do this for you.
+
 ## Responsible use
 
 Rendering costs the sites you visit more than plain HTTP: prefer `->render()` (auto) over

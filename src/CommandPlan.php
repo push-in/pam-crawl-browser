@@ -23,7 +23,7 @@ final class CommandPlan
      *
      * @return list<array{string, array<string, mixed>, bool}>
      */
-    public static function tabCommands(RenderOptions $o): array
+    public static function tabCommands(RenderOptions $o, bool $guarded = false): array
     {
         $commands = [];
         [$width, $height] = $o->viewport;
@@ -53,7 +53,8 @@ final class CommandPlan
         }
         $blocked = self::blockedTypes($o);
         $credentials = self::credentials($o);
-        if ($blocked !== [] || $credentials !== null) {
+        // guarded: every request is paused and fetched through the URL guard (GuardedNetwork)
+        if ($blocked !== [] || $credentials !== null || $guarded) {
             $commands[] = ['Fetch.enable', [
                 'patterns' => [['urlPattern' => '*', 'requestStage' => 'Request']],
                 'handleAuthRequests' => $credentials !== null,

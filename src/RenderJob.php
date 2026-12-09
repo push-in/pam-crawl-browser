@@ -354,7 +354,7 @@ final class RenderJob
         $o = $this->options;
         $tab = $this->tab;
         $engine = $tab->engine;
-        $commands = CommandPlan::tabCommands($o);
+        $commands = CommandPlan::tabCommands($o, $engine->network !== null);
         $scripts = CommandPlan::initScripts($o);
         $key = CommandPlan::key($commands, $scripts);
         $pending = [];

@@ -32,8 +32,14 @@ abstract class Engine
     public ?Tab $capturing = null;
     private ?string $defaultUserAgent = null;
 
+    /** fetches every request of a guarded engine's pages (BrowserConfig::$urlGuard) */
+    public readonly ?GuardedNetwork $network;
+
     public function __construct(protected readonly BrowserConfig $config)
     {
+        $this->network = $config->urlGuard !== null
+            ? new GuardedNetwork($config->urlGuard, $config->guardCurlOptions, $config->verifyTls, $config->proxy, $config->guardTimeout)
+            : null;
     }
 
     /** 'chrome' | 'lightpanda' | 'remote' */
@@ -59,6 +65,7 @@ abstract class Engine
             return;
         }
         $tab->closed = true;
+        $this->network?->forget($tab);
         unset($this->tabs[self::tabKey($tab->client, $tab->sessionId)]);
         try {
             if (!$tab->client->closed()) {
@@ -74,6 +81,17 @@ abstract class Engine
 
     /** Wait for I/O on every connection, at most $timeout seconds. */
     public function pump(float $timeout): void
+    {
+        if ($this->network !== null && $this->network->pending()) {
+            // guarded fetches are in flight: keep both the CDP socket and curl moving
+            $this->network->tick();
+            $timeout = min($timeout, 0.005);
+        }
+        $this->pumpClients($timeout);
+        $this->network?->tick();
+    }
+
+    private function pumpClients(float $timeout): void
     {
         $clients = $this->clients();
         if ($clients === []) {
@@ -118,6 +136,7 @@ abstract class Engine
             return;
         }
         $this->closed = true;
+        $this->network?->close();
         try {
             $this->shutdown();
         } catch (\Throwable) {
@@ -139,6 +158,19 @@ abstract class Engine
         $this->close();
     }
 
+    /**
+     * Network.enable parameters. Without maxPostDataSize Chrome copies every request body a
+     * page sends into Network.requestWillBeSent, binary bytes escaped as \u00XX: a 20 MiB
+     * ArrayBuffer POST becomes a ~147 MiB event, past the CDP message limit. Network capture
+     * keeps at most PageState::MAX_POST_DATA bytes of a body anyway.
+     *
+     * @return array<string, mixed>
+     */
+    public static function networkParams(): array
+    {
+        return ['maxPostDataSize' => PageState::MAX_POST_DATA];
+    }
+
     /** Create a page target on $client, attach (flattened) and enable the domains rendering needs. */
     protected function attach(Client $client, ?string $browserContextId = null, bool $logDomain = true): Tab
     {
@@ -158,8 +190,8 @@ abstract class Engine
         $tab = new Tab($this, $client, $targetId, $sessionId, $browserContextId);
         $this->tabs[self::tabKey($client, $sessionId)] = $tab;
         $ids = [];
-        foreach (['Page.enable', 'Runtime.enable', 'Network.enable'] as $method) {
-            $ids[] = $client->send($method, [], $sessionId);
+        foreach (['Page.enable' => [], 'Runtime.enable' => [], 'Network.enable' => static::networkParams()] as $method => $params) {
+            $ids[] = $client->send($method, $params, $sessionId);
         }
         $ids[] = $client->send('Page.setLifecycleEventsEnabled', ['enabled' => true], $sessionId);
         $optional = $logDomain ? [$client->send('Log.enable', [], $sessionId)] : [];

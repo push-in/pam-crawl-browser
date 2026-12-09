@@ -1,0 +1,10 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>guarded big</title></head>
+<body>
+<p>bounded bodies</p>
+<script>
+// a body over GuardedNetwork::MAX_BODY_BYTES fails; a small one still loads
+const load = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok('loaded'); i.onerror = () => ok('failed'); i.src = src; });
+window.bigResults = Promise.all([load('/big.php?mb=20'), load('/big.php?mb=1&n=2')]).then(([big, small]) => ({big, small}));
+</script>
+</body></html>
