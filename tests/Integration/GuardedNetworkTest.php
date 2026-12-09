@@ -171,6 +171,24 @@ final class GuardedNetworkTest extends TestCase
         self::assertLessThan(19 * 1024 * 1024, memory_get_peak_usage() - $before, 'the 20 MiB body was buffered');
     }
 
+    public function testARequestTooLargeToPauseFailsAtOnce(): void
+    {
+        // #255: its Fetch.requestPaused is over the CDP message limit. Dropped without a
+        // failRequest, the request stayed paused and the page waited for the render timeout
+        $started = microtime(true);
+        $r = self::render('http://public.test:'.self::$publicPort.'/guarded-huge-post.html', ['js' => ['return await window.postResult']]);
+
+        self::assertNull($r->error, (string) $r->error);
+        $js = $r->artifacts['js'] ?? null;
+        self::assertIsArray($js);
+        $result = $js[0] ?? null;
+        self::assertIsArray($result);
+        self::assertSame('failed', $result['outcome'] ?? null);
+        self::assertLessThan(10.0, microtime(true) - $started);
+
+        self::assertStringContainsString('quick brown fox', self::render('http://public.test:'.self::$publicPort.'/spa.html')->body);
+    }
+
     public function testPublicPagesStillRender(): void
     {
         $r = self::render('http://public.test:'.self::$publicPort.'/spa.html', ['js' => ['return document.title']]);

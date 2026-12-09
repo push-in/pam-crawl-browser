@@ -1,0 +1,9 @@
+<!doctype html>
+<title>start</title>
+<script>
+// Twenty console events of 10 MiB each, under the message limit (#255).
+for (let i = 0; i < 20; i++) {
+    console.log(String.fromCharCode(97 + i).repeat(10 * 1024 * 1024));
+}
+document.title = 'logged';
+</script>

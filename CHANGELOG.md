@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.5] - 2026-12-09
+
+### Security
+- Requires `pushinbr/pam-browser` 1.0.4. A page could disable the renderer until the process
+  restarted, or exhaust its memory, through the size of Chrome's DevTools messages: one
+  `console.log()` of 70 MiB made every later render throw, and 20 of 10 MiB kept about
+  200 MiB allocated after the render (a fatal error under the PAM runtime's 128M
+  `memory_limit`). Oversized messages are now discarded as they arrive, the message cap
+  follows `memory_limit`, and the client keeps no events for `waitForEvent()`.
+
+### Fixed
+- A renderer whose browser died or broke its CDP connection threw on every later render. It
+  now drops that engine, runs the affected requests once more on a new browser, and starts a
+  new one for later renders.
+- With a URL guard, a request whose `Fetch.requestPaused` was over the message limit stayed
+  paused until the render timed out; it now fails at once.
+- A PDF, MHTML snapshot or screenshot over the message limit failed the whole render; it is
+  now left out of the artifacts with a warning.
+
 ## [0.1.4] - 2026-12-09
 
 ### Security

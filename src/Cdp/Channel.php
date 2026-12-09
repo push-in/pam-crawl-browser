@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pam\Crawl\Browser\Cdp;
 
+use Pam\Browser\Exception\MessageTooLarge;
 use Pam\Browser\Protocol\Command;
 use Pam\Browser\Protocol\Response;
 use Pam\Browser\Transport\Transport;
@@ -23,9 +24,24 @@ final class Channel implements Transport
     private array $pending = [];
     /** @var array<int, string> raw responses not yet collected */
     private array $results = [];
+    /** @var array<int, MessageTooLarge> async commands whose response was over the message limit */
+    private array $failures = [];
+    /** @var (\Closure(MessageTooLarge): void)|null */
+    private ?\Closure $onDroppedEvent = null;
 
     public function __construct(private readonly Transport $inner)
     {
+    }
+
+    /**
+     * Called with every event the transport dropped for exceeding the message limit (its
+     * first bytes say which), before Connection skips it.
+     *
+     * @param \Closure(MessageTooLarge): void $listener
+     */
+    public function onDroppedEvent(\Closure $listener): void
+    {
+        $this->onDroppedEvent = $listener;
     }
 
     /** @param array<string, mixed> $params */
@@ -48,9 +64,16 @@ final class Channel implements Transport
      *
      * @return array<string, mixed>|null
      * @throws \Pam\Browser\Exception\CommandFailed when the browser answered with an error
+     * @throws MessageTooLarge when the response was over the message limit (a huge screenshot or PDF)
      */
     public function result(int $id): ?array
     {
+        if (isset($this->failures[$id])) {
+            $failure = $this->failures[$id];
+            unset($this->failures[$id], $this->pending[$id]);
+
+            throw $failure;
+        }
         if (!isset($this->results[$id])) {
             return null;
         }
@@ -62,12 +85,12 @@ final class Channel implements Transport
 
     public function isPending(int $id): bool
     {
-        return isset($this->pending[$id]) && !isset($this->results[$id]);
+        return isset($this->pending[$id]) && !isset($this->results[$id]) && !isset($this->failures[$id]);
     }
 
     public function forget(int $id): void
     {
-        unset($this->pending[$id], $this->results[$id]);
+        unset($this->pending[$id], $this->results[$id], $this->failures[$id]);
     }
 
     public function send(string $payload): void
@@ -82,7 +105,21 @@ final class Channel implements Transport
      */
     public function receive(float $timeoutSeconds): ?string
     {
-        $payload = $this->inner->receive($timeoutSeconds);
+        try {
+            $payload = $this->inner->receive($timeoutSeconds);
+        } catch (MessageTooLarge $dropped) {
+            $id = $dropped->commandId();
+            if ($id !== null && $id >= self::FIRST_ID) {
+                if (isset($this->pending[$id])) {
+                    $this->failures[$id] = $dropped;
+                }
+                return null; // wakes the scheduler like any claimed response
+            }
+            if ($id === null && $this->onDroppedEvent !== null) {
+                ($this->onDroppedEvent)($dropped);
+            }
+            throw $dropped; // Connection skips events and fails its own command
+        }
         if ($payload === null) {
             return null;
         }
@@ -99,7 +136,7 @@ final class Channel implements Transport
 
     public function close(): void
     {
-        $this->pending = $this->results = [];
+        $this->pending = $this->results = $this->failures = [];
         $this->inner->close();
     }
 

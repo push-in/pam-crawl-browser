@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Pam\Crawl\Browser;
 
+use Pam\Browser\Exception\CommandFailed;
+use Pam\Browser\Exception\MessageTooLarge;
+use Pam\Browser\Exception\ProtocolException;
 use Pam\Crawl\Browser\Engine\ChromeEngine;
 use Pam\Crawl\Browser\Engine\LightpandaEngine;
 use Pam\Crawl\Browser\Engine\RemoteEngine;
@@ -121,6 +124,20 @@ final class BrowserRenderer implements Renderer
                         unset($queue[$i]);
                         yield self::failure($item['request'], $e->getMessage(), $key);
                         continue;
+                    } catch (\Throwable $e) {
+                        // the browser died or broke its connection since the last render: drop
+                        // the engine and try this request once more on a new browser
+                        $broken = $this->running($key);
+                        if ($broken !== null) {
+                            $this->discard($broken);
+                        }
+                        if ($broken !== null && $item['attempt'] === 0) {
+                            $queue[$i]['attempt'] = 1;
+                            continue;
+                        }
+                        unset($queue[$i]);
+                        yield self::failure($item['request'], $e->getMessage(), $key);
+                        continue;
                     }
                     if ($tab === null) {
                         continue; // pool (or session tab) busy
@@ -136,6 +153,11 @@ final class BrowserRenderer implements Renderer
                     $healthy = $error === null && !$tab->state->crashed;
                     $this->release($tab, $healthy);
                     if ($error !== null) {
+                        if ($item['attempt'] === 0 && !$this->isClosed() && $this->lostBrowser($tab->engine, $error)) {
+                            // its browser died or broke the connection mid-render: once more on a new browser
+                            $queue[] = ['request' => $item['request'], 'engine' => $item['engine'], 'attempt' => 1];
+                            continue;
+                        }
                         $fallback = $tab->engine->name() === 'lightpanda' && $config->fallbackToChrome && $item['attempt'] === 0
                             && ($error instanceof Unsupported || !str_contains($error->getMessage(), 'net::'));
                         if ($fallback) {
@@ -294,7 +316,76 @@ final class BrowserRenderer implements Renderer
         }
         $share = $timeout / count($engines);
         foreach ($engines as $engine) {
-            $engine->pump($share);
+            try {
+                $engine->pump($share);
+            } catch (\Throwable) {
+                // The CDP connection broke (the browser exited, or it broke the WebSocket
+                // framing): every later read would fail. Drop the engine so its jobs fail
+                // now and the next render starts a new browser.
+                $this->discard($engine);
+            }
+        }
+    }
+
+    /** close() may run between two yields of render(): checked through a call, not the narrowed property. */
+    private function isClosed(): bool
+    {
+        return $this->closed;
+    }
+
+    /**
+     * Whether a job failed because its browser's connection is gone; the engine is then
+     * discarded. A CDP error, a dropped message or a crashed tab leave the browser usable.
+     */
+    private function lostBrowser(Engine $engine, \Throwable $error): bool
+    {
+        if ($engine->isClosed()) {
+            return true; // discarded by pump() while the job waited
+        }
+        if (!$error instanceof ProtocolException || $error instanceof CommandFailed || $error instanceof MessageTooLarge) {
+            return false;
+        }
+        try {
+            $engine->pump(0.0); // a closed or broken connection throws on read
+        } catch (\Throwable) {
+            $this->discard($engine);
+            return true;
+        }
+        return false;
+    }
+
+    private function running(string $key): ?Engine
+    {
+        return match ($key) {
+            'chrome' => $this->chrome,
+            'lightpanda' => $this->lightpanda,
+            default => $this->remotes[$key] ?? null,
+        };
+    }
+
+    private function discard(Engine $engine): void
+    {
+        $key = match (true) {
+            $engine === $this->chrome => 'chrome',
+            $engine === $this->lightpanda => 'lightpanda',
+            default => array_search($engine, $this->remotes, true),
+        };
+        foreach ($this->sessions as $id => $tab) {
+            if ($tab->engine === $engine) {
+                unset($this->sessions[$id]);
+            }
+        }
+        if (is_string($key) && isset($this->pools[$key])) {
+            $this->pools[$key]->close();
+            unset($this->pools[$key]);
+        }
+        $engine->close(); // closes its tabs: their jobs fail with "The tab was closed."
+        if ($engine === $this->chrome) {
+            $this->chrome = null;
+        } elseif ($engine === $this->lightpanda) {
+            $this->lightpanda = null;
+        } elseif (is_string($key)) {
+            unset($this->remotes[$key]);
         }
     }
 

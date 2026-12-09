@@ -107,6 +107,82 @@ final class ChromeRendererTest extends TestCase
         self::assertSame('SPA Loaded', $js[0] ?? null);
     }
 
+    public function testAConsoleLogOverTheMessageLimitDoesNotBreakTheRenderer(): void
+    {
+        // #255: a 70 MiB console.log() is an event over the 64 MiB CDP message limit. With
+        // pam-browser 1.0.3 the transport never consumed it: that render and every later one threw
+        $r = self::one('console-huge.html', ['js' => ['return document.title']]);
+        self::assertNull($r->error, (string) $r->error);
+        $js = $r->artifacts['js'] ?? null;
+        self::assertIsArray($js);
+        self::assertSame('logged', $js[0] ?? null);
+
+        $after = self::one('spa.html', ['js' => ['return document.title']]);
+        self::assertNull($after->error, (string) $after->error);
+        $js = $after->artifacts['js'] ?? null;
+        self::assertIsArray($js);
+        self::assertSame('SPA Loaded', $js[0] ?? null);
+    }
+
+    public function testLargeConsoleEventsAreNotKeptAfterTheRender(): void
+    {
+        // #255: pam-browser 1.0.3 kept the last 256 events of every method for waitForEvent(),
+        // even after listeners had them: these 20 x 10 MiB stayed allocated (~200 MiB)
+        $before = memory_get_usage();
+        $r = self::one('console-many.html', ['js' => ['return document.title']]);
+        self::assertNull($r->error, (string) $r->error);
+        unset($r);
+        $kept = memory_get_usage() - $before;
+        self::assertLessThan(16 * 1024 * 1024, $kept, sprintf('%.1f MiB of console events stayed in memory', $kept / 1048576));
+    }
+
+    public function testANewChromeStartsWhenTheOldOneDied(): void
+    {
+        $renderer = BrowserRenderer::chrome(new BrowserConfig(tabs: 1));
+        try {
+            $render = static function () use ($renderer): Response {
+                foreach ($renderer->render([new Request(self::url('spa.html'))], (new RenderOptions())->with(['js' => ['return document.title']])) as $response) {
+                    return $response;
+                }
+                throw new \LogicException('no response');
+            };
+            self::assertNull($render()->error);
+            $pid = self::chromePid($renderer);
+            self::assertGreaterThan(0, $pid);
+            posix_kill($pid, SIGKILL);
+            for ($i = 0; $i < 100 && posix_kill($pid, 0); $i++) {
+                usleep(50_000);
+            }
+
+            // the pooled tab belongs to the dead browser: the render discards the engine and
+            // runs the request again on a new Chrome instead of failing until restart
+            $again = $render();
+            self::assertNull($again->error, (string) $again->error);
+            $js = $again->artifacts['js'] ?? null;
+            self::assertIsArray($js);
+            self::assertSame('SPA Loaded', $js[0] ?? null);
+            self::assertNotSame($pid, self::chromePid($renderer));
+        } finally {
+            $renderer->close();
+        }
+    }
+
+    /** PID of the Chrome process a renderer launched (test-only reflection). */
+    private static function chromePid(BrowserRenderer $renderer): int
+    {
+        $engine = (new \ReflectionProperty(BrowserRenderer::class, 'chrome'))->getValue($renderer);
+        if (!$engine instanceof ChromeEngine) {
+            return 0;
+        }
+        $process = (new \ReflectionProperty(ChromeEngine::class, 'process'))->getValue($engine);
+        if (!$process instanceof \Pam\Browser\Chromium\BrowserProcess) {
+            return 0;
+        }
+        $handle = (new \ReflectionProperty(\Pam\Browser\Chromium\BrowserProcess::class, 'process'))->getValue($process);
+
+        return is_resource($handle) ? proc_get_status($handle)['pid'] : 0;
+    }
+
     public function testParallelTabsYieldEveryPage(): void
     {
         $renderer = self::$renderer ?? throw new \LogicException();

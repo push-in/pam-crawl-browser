@@ -1,0 +1,13 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>guarded huge post</title></head>
+<body>
+<p>huge post</p>
+<script>
+// Chrome copies this 20 MiB body into Fetch.requestPaused twice (escaped and base64): about
+// 147 MiB, over the 64 MiB CDP message limit (#255). The request must fail, not hang.
+const started = performance.now();
+window.postResult = fetch('/up', {method: 'POST', body: new Uint8Array(20 * 1024 * 1024)})
+    .then((r) => ({outcome: 'loaded', status: r.status}), () => ({outcome: 'failed'}))
+    .then((result) => ({...result, ms: Math.round(performance.now() - started)}));
+</script>
+</body></html>
