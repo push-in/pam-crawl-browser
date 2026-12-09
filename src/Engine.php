@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pam\Crawl\Browser;
 
+use Pam\Browser\Exception\MessageTooLarge;
 use Pam\Browser\Protocol\Event;
 use Pam\Crawl\Browser\Cdp\Client;
 
@@ -220,6 +221,34 @@ abstract class Engine
         return $tab;
     }
 
+    /**
+     * A Fetch.requestPaused too large to read (Chrome copies the request body into it twice)
+     * would keep its request paused until the render times out. The request id comes first in
+     * the event: fail the request on this client's tabs; tabs that did not pause it answer
+     * with an error nobody waits for.
+     */
+    private function droppedEvent(Client $client, MessageTooLarge $dropped): void
+    {
+        $requestId = self::pausedRequestId($dropped);
+        if ($requestId === null) {
+            return;
+        }
+        foreach ($this->tabs as $tab) {
+            if ($tab->client === $client) {
+                $tab->fire('Fetch.failRequest', ['requestId' => $requestId, 'errorReason' => 'Aborted']);
+            }
+        }
+    }
+
+    /** The requestId of a dropped Fetch.requestPaused, from its first bytes (pure; unit-tested). */
+    public static function pausedRequestId(MessageTooLarge $dropped): ?string
+    {
+        if ($dropped->eventMethod() !== 'Fetch.requestPaused') {
+            return null;
+        }
+        return preg_match('/"params"\s*:\s*\{\s*"requestId"\s*:\s*"([A-Za-z0-9._-]{1,128})"/', $dropped->prefix, $m) === 1 ? $m[1] : null;
+    }
+
     private static function tabKey(Client $client, string $sessionId): string
     {
         return spl_object_id($client).'|'.$sessionId;
@@ -232,6 +261,9 @@ abstract class Engine
             return;
         }
         $this->wired[$key] = true;
+        $client->onDroppedEvent(function (MessageTooLarge $dropped) use ($client): void {
+            $this->droppedEvent($client, $dropped);
+        });
         foreach (self::TAB_EVENTS as $method) {
             $client->on($method, function (Event $event) use ($client): void {
                 if ($event->sessionId !== null) {

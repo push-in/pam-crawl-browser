@@ -86,3 +86,21 @@ ones Chrome's network stack adds (`Accept-Language`, `Sec-Fetch-*`), so a site t
 language from `Accept-Language` or a firewall that expects `Sec-Fetch-*` may answer
 differently than to a plain Chrome. The guard is meant for URLs you do not trust; crawls of your own sites do not need it.
 
+## Large CDP messages and a lost browser
+
+The page decides how large Chrome's DevTools messages get: a `console.log()` of a long
+string, a request body (Chrome copies it into `Fetch.requestPaused` twice), a full-page
+screenshot or PDF. `BrowserConfig::$maxPayloadBytes` (64 MiB) caps one message, and
+pam-browser lowers that cap while PHP's `memory_limit` has no room to decode a message that
+large (under the PAM runtime's default 128M, a little under 40 MiB).
+
+- A message over the cap is discarded as it arrives and the connection keeps working: an
+  event is skipped, a dropped `Fetch.requestPaused` fails its request (the page sees a
+  network error instead of waiting for the render timeout), and a PDF, MHTML snapshot or
+  screenshot that does not fit is left out of the artifacts with a warning.
+- Events are not kept after the listeners handled them (pam-browser's `waitForEvent()` queue
+  is off for this client).
+- When the browser dies or breaks its connection, the renderer drops that engine: its
+  running renders are tried once more on a new browser, and later renders start one, instead
+  of failing until the process restarts.
+

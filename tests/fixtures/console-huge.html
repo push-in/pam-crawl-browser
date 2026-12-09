@@ -1,0 +1,7 @@
+<!doctype html>
+<title>start</title>
+<script>
+// One Runtime.consoleAPICalled event of 70 MiB: over the 64 MiB CDP message limit (#255).
+console.log('x'.repeat(70 * 1024 * 1024));
+document.title = 'logged';
+</script>

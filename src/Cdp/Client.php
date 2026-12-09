@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pam\Crawl\Browser\Cdp;
 
 use Pam\Browser\Connection;
+use Pam\Browser\Exception\MessageTooLarge;
 use Pam\Browser\Exception\ProtocolException;
 use Pam\Browser\Protocol\Event;
 use Pam\Browser\Transport\WebSocketTransport;
@@ -31,7 +32,8 @@ final class Client
         $transport = WebSocketTransport::connect($url, $connector, $timeout, $maxPayloadBytes);
         $channel = new Channel($transport);
 
-        return new self(new Connection($channel), $channel, $webSocketUrl);
+        // only listeners read events here: keep none queued for waitForEvent()
+        return new self(new Connection($channel, maxQueuedEventBytes: 0), $channel, $webSocketUrl);
     }
 
     /**
@@ -99,6 +101,12 @@ final class Client
     public function on(string $method, callable $listener): void
     {
         $this->connection->on($method, $listener);
+    }
+
+    /** @param \Closure(MessageTooLarge): void $listener events dropped for exceeding the message limit */
+    public function onDroppedEvent(\Closure $listener): void
+    {
+        $this->channel->onDroppedEvent($listener);
     }
 
     /** Read and dispatch pending messages, waiting at most $timeout for the first one. */

@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Pam\Crawl\Browser\Tests\Unit;
 
+use Pam\Browser\Exception\MessageTooLarge;
 use Pam\Crawl\Browser\BrowserConfig;
 use Pam\Crawl\Browser\BrowserRenderer;
+use Pam\Crawl\Browser\Engine;
 use Pam\Crawl\Browser\Engine\ChromeEngine;
 use Pam\Crawl\Browser\Engine\LightpandaEngine;
 use Pam\Crawl\Render\RenderOptions;
@@ -13,6 +15,14 @@ use PHPUnit\Framework\TestCase;
 
 final class EngineTest extends TestCase
 {
+    public function testThePausedRequestOfADroppedEventIsFound(): void
+    {
+        self::assertSame('interception-job-7.0', Engine::pausedRequestId(new MessageTooLarge(1, 1, '{"method":"Fetch.requestPaused","params":{"requestId":"interception-job-7.0","request":{"url":"https://example.com/"')));
+        self::assertNull(Engine::pausedRequestId(new MessageTooLarge(1, 1, '{"method":"Network.requestWillBeSent","params":{"requestId":"1.2","loaderId":"x"')));
+        self::assertNull(Engine::pausedRequestId(new MessageTooLarge(1, 1, '{"method":"Fetch.requestPaused","params":{"request":{"url":"https://example.com/"')));
+        self::assertNull(Engine::pausedRequestId(new MessageTooLarge(1, 1, '{"id":5,"result":{"requestId":"interception-job-7.0"')));
+    }
+
     public function testAutoPrefersLightpandaUnlessPixelsAreNeeded(): void
     {
         $plain = new RenderOptions();

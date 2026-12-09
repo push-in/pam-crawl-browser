@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pam\Crawl\Browser;
 
 use Pam\Browser\Exception\CommandFailed;
+use Pam\Browser\Exception\MessageTooLarge;
 use Pam\Crawl\Browser\Exception\BrowserRenderException;
 use Pam\Crawl\Browser\Exception\JavaScriptError;
 use Pam\Crawl\Browser\Exception\RenderTimeout;
@@ -303,20 +304,34 @@ final class RenderJob
     {
         $o = $this->options;
         $tab = $this->tab;
+        // an artifact over the CDP message limit is left out with a warning; the page still renders
         if ($o->pdf) {
-            $pdf = yield from $tab->call('Page.printToPDF', ['printBackground' => true, 'preferCSSPageSize' => true], 60.0);
-            $artifacts['pdf'] = base64_decode(is_string($pdf['data'] ?? null) ? $pdf['data'] : '', true) ?: null;
+            try {
+                $pdf = yield from $tab->call('Page.printToPDF', ['printBackground' => true, 'preferCSSPageSize' => true], 60.0);
+                $artifacts['pdf'] = base64_decode(is_string($pdf['data'] ?? null) ? $pdf['data'] : '', true) ?: null;
+            } catch (MessageTooLarge $e) {
+                $this->warnings[] = 'PDF not captured: '.$e->getMessage();
+            }
         }
         if ($o->mhtml) {
-            $mhtml = yield from $tab->call('Page.captureSnapshot', ['format' => 'mhtml'], 60.0);
-            $artifacts['mhtml'] = is_string($mhtml['data'] ?? null) ? $mhtml['data'] : null;
+            try {
+                $mhtml = yield from $tab->call('Page.captureSnapshot', ['format' => 'mhtml'], 60.0);
+                $artifacts['mhtml'] = is_string($mhtml['data'] ?? null) ? $mhtml['data'] : null;
+            } catch (MessageTooLarge $e) {
+                $this->warnings[] = 'MHTML not captured: '.$e->getMessage();
+            }
         }
         if ($o->screenshot) {
             $wait = $o->extra['screenshotWait'] ?? null;
             if (is_numeric($wait) && (float) $wait > 0) {
                 yield (float) $wait;
             }
-            $chunks = yield from $this->screenshot();
+            try {
+                $chunks = yield from $this->screenshot();
+            } catch (MessageTooLarge $e) {
+                $this->warnings[] = 'Screenshot not captured: '.$e->getMessage();
+                $chunks = [];
+            }
             $stitched = count($chunks) > 1 ? ScreenshotStitcher::stitch($chunks) : ($chunks[0] ?? null);
             $artifacts['screenshot'] = $stitched ?? ($chunks[0] ?? null);
             if (count($chunks) > 1 && $stitched === null) {
