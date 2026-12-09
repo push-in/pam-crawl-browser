@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+- The Chrome engine speaks CDP over the browser's pipe (`--remote-debugging-pipe`, from
+  `pushinbr/pam-browser` 1.1, now required) instead of a debugging port on 127.0.0.1. The
+  port had no authentication: any local account, or a process sharing the loopback, could
+  drive the renderer's Chrome, open `file://` pages and read what its profile was logged
+  into. A PHP process killed outright no longer leaves that Chrome running. The browsers
+  of `crawl browser start` and `crawl cdp` still listen on a port, because other processes
+  attach to them by design.
+
+### Added
+- `Cdp\Client::over()` builds a client on a transport that is already open.
+
 ## [0.1.5] - 2026-12-09
 
 ### Security

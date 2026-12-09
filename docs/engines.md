@@ -32,6 +32,10 @@ machines without a GPU. Each renderer starts at most one Chrome and one Lightpan
 lazily, and `close()` (or the destructor) stops exactly those processes by their own
 process handles.
 
+The Chrome we launch speaks CDP over its pipe (`--remote-debugging-pipe`), which only
+the PHP process that started it holds: it opens no debugging port that other local
+accounts could drive, and it quits when that process dies, even from `SIGKILL`.
+
 ## Remote browsers over TLS
 
 `BrowserRenderer::connect('wss://cdp.example.com/devtools/browser/…')` or

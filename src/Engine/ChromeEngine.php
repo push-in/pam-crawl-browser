@@ -12,7 +12,7 @@ use Pam\Crawl\Browser\Engine;
 use Pam\Crawl\Browser\Exception\EngineUnavailable;
 use Pam\Crawl\Browser\Tab;
 
-/** Google Chrome / Chromium launched by us (pam-browser BrowserProcess), one CDP socket, flattened tab sessions. */
+/** Google Chrome / Chromium launched by us (pam-browser BrowserProcess), CDP over its pipe, flattened tab sessions. */
 final class ChromeEngine extends Engine
 {
     /** crawl4ai's default switches, minus the ones that would disable the GPU. */
@@ -66,8 +66,13 @@ final class ChromeEngine extends Engine
                 headless: false, // pam-browser's headless mode adds --disable-gpu; we pass --headless=new ourselves
                 timeoutSeconds: min(300.0, max(1.0, $config->launchTimeout)),
                 arguments: self::arguments($config),
+                maxMessageBytes: $config->maxPayloadBytes,
             ));
-            $this->client = Client::connect($this->process->webSocketUrl, $config->launchTimeout, $config->maxPayloadBytes);
+            // CDP over the browser's pipe: no debugging port for other local accounts to drive
+            $this->client = Client::over(
+                $this->process->pipeTransport() ?? throw new EngineUnavailable('pam-browser launched Chrome without its CDP pipe.'),
+                'pipe',
+            );
         } catch (\Throwable $e) {
             $this->process?->close();
             throw new EngineUnavailable('Chrome failed to start: '.$e->getMessage(), 0, $e);
@@ -197,7 +202,7 @@ final class ChromeEngine extends Engine
                 $this->client->send('Browser.close', [], null, false);
                 $deadline = microtime(true) + 3.0;
                 while (microtime(true) < $deadline) {
-                    $this->client->pump(0.05); // throws once Chrome closes the socket
+                    $this->client->pump(0.05); // throws once Chrome closes the pipe
                 }
             } catch (\Throwable) {
                 // closed: Chrome is exiting

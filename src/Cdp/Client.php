@@ -8,11 +8,12 @@ use Pam\Browser\Connection;
 use Pam\Browser\Exception\MessageTooLarge;
 use Pam\Browser\Exception\ProtocolException;
 use Pam\Browser\Protocol\Event;
+use Pam\Browser\Transport\Transport;
 use Pam\Browser\Transport\WebSocketTransport;
 
 /**
- * One CDP websocket: pam-browser's Connection for events, plus a Channel for
- * non-blocking commands.
+ * One CDP connection (a WebSocket, or the pipe of a browser we launched):
+ * pam-browser's Connection for events, plus a Channel for non-blocking commands.
  */
 final class Client
 {
@@ -29,11 +30,22 @@ final class Client
     public static function connect(string $webSocketUrl, float $timeout = 10.0, int $maxPayloadBytes = 64 * 1024 * 1024, ?string $caFile = null): self
     {
         [$url, $connector] = self::route($webSocketUrl, $caFile);
-        $transport = WebSocketTransport::connect($url, $connector, $timeout, $maxPayloadBytes);
+
+        return self::over(WebSocketTransport::connect($url, $connector, $timeout, $maxPayloadBytes), $webSocketUrl);
+    }
+
+    /**
+     * A client on a transport that is already open, such as the CDP pipe of a browser
+     * launched by pam-browser's BrowserProcess.
+     *
+     * @param string $url what the transport reaches, for messages ("pipe" for the CDP pipe)
+     */
+    public static function over(Transport $transport, string $url): self
+    {
         $channel = new Channel($transport);
 
         // only listeners read events here: keep none queued for waitForEvent()
-        return new self(new Connection($channel, maxQueuedEventBytes: 0), $channel, $webSocketUrl);
+        return new self(new Connection($channel, maxQueuedEventBytes: 0), $channel, $url);
     }
 
     /**
