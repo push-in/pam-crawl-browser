@@ -15,13 +15,19 @@ namespace Pam\Crawl\Browser;
  * a transfer error with Failed. Redirects are not followed here: the 3xx goes to Chrome,
  * which requests the next URL through Fetch, and so through the guard, again.
  *
- * Transfers run concurrently on one curl multi handle that the engine drives from pump().
+ * Transfers run concurrently on one curl multi handle that the engine drives from pump(),
+ * within bounds a page cannot raise: 32 transfers, 512 waiting requests, 16 MiB per body
+ * and 64 MiB of bodies in memory at once (a request over a bound fails with Aborted).
  */
 final class GuardedNetwork
 {
     /** a fulfilled body travels base64-encoded inside one CDP message */
-    public const int MAX_BODY_BYTES = 32 * 1024 * 1024;
+    public const int MAX_BODY_BYTES = 16 * 1024 * 1024;
+    /** bodies of all transfers in memory at once: a page cannot make PHP hold more */
+    public const int MAX_BUFFERED_BYTES = 64 * 1024 * 1024;
     public const int MAX_TRANSFERS = 32;
+    /** paused requests waiting for a transfer; more fail at once */
+    public const int MAX_WAITING = 512;
 
     /** request headers curl writes itself (or that describe the hop, not the request) */
     private const array DROPPED_REQUEST_HEADERS = [
@@ -38,6 +44,8 @@ final class GuardedNetwork
     private array $transfers = [];
     /** @var list<array{Tab, array<string, mixed>}> paused requests waiting for a free transfer */
     private array $waiting = [];
+    /** body bytes held by the transfers in flight */
+    private int $buffered = 0;
 
     /**
      * @param \Closure(string): mixed $check throws for a URL the page may not fetch
@@ -50,6 +58,7 @@ final class GuardedNetwork
         private readonly ?string $proxy = null,
         private readonly float $timeout = 30.0,
         private readonly int $maxBodyBytes = self::MAX_BODY_BYTES,
+        private readonly int $maxBufferedBytes = self::MAX_BUFFERED_BYTES,
     ) {
     }
 
@@ -70,6 +79,10 @@ final class GuardedNetwork
             return;
         }
         if (count($this->transfers) >= self::MAX_TRANSFERS) {
+            if (count($this->waiting) >= self::MAX_WAITING) {
+                $tab->fire('Fetch.failRequest', ['requestId' => $requestId, 'errorReason' => 'Aborted']);
+                return;
+            }
             $this->waiting[] = [$tab, $paused];
             return;
         }
@@ -100,6 +113,7 @@ final class GuardedNetwork
             if ($transfer === null) {
                 continue;
             }
+            $this->buffered -= strlen($transfer['body']);
             $tab = $transfer['tab'];
             if ($info['result'] !== CURLE_OK || $transfer['overflow']) {
                 $tab->fire('Fetch.failRequest', ['requestId' => $transfer['requestId'], 'errorReason' => $transfer['overflow'] ? 'Aborted' : 'Failed']);
@@ -123,6 +137,7 @@ final class GuardedNetwork
                 if ($this->multi !== null) {
                     curl_multi_remove_handle($this->multi, $transfer['handle']);
                 }
+                $this->buffered -= strlen($transfer['body']);
                 unset($this->transfers[$id]);
             }
         }
@@ -138,6 +153,7 @@ final class GuardedNetwork
         }
         $this->transfers = [];
         $this->waiting = [];
+        $this->buffered = 0;
         if ($this->multi !== null) {
             curl_multi_close($this->multi);
             $this->multi = null;
@@ -262,11 +278,13 @@ final class GuardedNetwork
                 if (!isset($this->transfers[$id])) {
                     return 0;
                 }
-                if (strlen($this->transfers[$id]['body']) + strlen($data) > $this->maxBodyBytes) {
+                if (strlen($this->transfers[$id]['body']) + strlen($data) > $this->maxBodyBytes
+                    || $this->buffered + strlen($data) > $this->maxBufferedBytes) {
                     $this->transfers[$id]['overflow'] = true;
                     return 0;
                 }
                 $this->transfers[$id]['body'] .= $data;
+                $this->buffered += strlen($data);
 
                 return strlen($data);
             },

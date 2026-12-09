@@ -156,6 +156,21 @@ final class GuardedNetworkTest extends TestCase
         self::assertSame(0, self::internalRequests());
     }
 
+    public function testABodyOverTheLimitFailsWithoutBreakingThePage(): void
+    {
+        $before = memory_get_peak_usage();
+        $r = self::render('http://public.test:'.self::$publicPort.'/guarded-big.html', ['js' => ['return await window.bigResults']]);
+
+        self::assertNull($r->error, (string) $r->error);
+        self::assertStringContainsString('bounded bodies', $r->body);
+        $js = $r->artifacts['js'] ?? null;
+        self::assertIsArray($js);
+        // the 1 MiB filler is not a decodable PNG either, so only "not buffered past the limit" is checked for it
+        self::assertSame('failed', is_array($js[0] ?? null) ? ($js[0]['big'] ?? null) : null);
+        // the transfer stops at the 16 MiB cap instead of holding the 20 MiB body
+        self::assertLessThan(19 * 1024 * 1024, memory_get_peak_usage() - $before, 'the 20 MiB body was buffered');
+    }
+
     public function testPublicPagesStillRender(): void
     {
         $r = self::render('http://public.test:'.self::$publicPort.'/spa.html', ['js' => ['return document.title']]);

@@ -72,7 +72,8 @@ its `UrlGuard` in `RenderOptions::$extra['urlGuard']` and `['guardCurlOptions']`
   goes through the guard, then curl fetches it with the guard's curl options (pam-crawl
   re-checks the connected peer address in `CURLOPT_PREREQFUNCTION`) and the response is
   fulfilled. A refused URL fails with `AccessDenied`. Redirects come back to Chrome, which
-  requests the next URL through the guard again. Bodies are capped at 32 MiB.
+  requests the next URL through the guard again. A page gets at most 32 transfers at a
+  time, 16 MiB per body and 64 MiB of bodies in memory; a request over a bound fails.
 - Lightpanda and remote CDP browsers cannot be kept off the network this way, so they are
   unavailable while a guard is set (`auto` picks Chrome).
 

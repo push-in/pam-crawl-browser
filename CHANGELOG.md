@@ -14,7 +14,8 @@ All notable changes to this project are documented here. The format follows
   only the first URL was checked: a public name resolving to an internal address, a redirect,
   a subresource, a `fetch()` or a WebSocket reached internal services from pam-crawl's
   `/screenshot`, `/pdf` and `/execute_js`. Lightpanda and remote CDP browsers are unavailable
-  while a guard is set.
+  while a guard is set. A page gets at most 32 guarded transfers at a time, 512 waiting
+  requests, 16 MiB per body and 64 MiB of bodies in memory.
 
 ## [0.1.3] - 2026-12-02
 
