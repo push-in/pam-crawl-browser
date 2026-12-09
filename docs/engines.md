@@ -81,5 +81,8 @@ Cookies keep working: Chrome stores the `Set-Cookie` of fulfilled responses and 
 cookies in the request headers curl sends. What changes for pages: WebSockets and WebRTC do
 not connect, and a request that `Fetch` does not pause (for example a subresource of an
 out-of-process iframe) fails instead of reaching the network, because Chrome resolves
-nothing. The guard is meant for URLs you do not trust; crawls of your own sites do not need it.
+nothing. Sites also get the headers the page's request carries, sent by curl, without the
+ones Chrome's network stack adds (`Accept-Language`, `Sec-Fetch-*`), so a site that picks a
+language from `Accept-Language` or a firewall that expects `Sec-Fetch-*` may answer
+differently than to a plain Chrome. The guard is meant for URLs you do not trust; crawls of your own sites do not need it.
 
