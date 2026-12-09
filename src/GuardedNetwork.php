@@ -1,0 +1,304 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Pam\Crawl\Browser;
+
+/**
+ * The network of an engine launched with a URL guard (BrowserConfig::$urlGuard).
+ *
+ * Chrome resolves and connects nothing itself (`--host-resolver-rules="MAP * ~NOTFOUND"`,
+ * which also stops WebSockets, IP literals included). Every request a page makes is paused
+ * by Fetch and handed to start(): the URL goes through the guard, then curl fetches it with
+ * the guard's curl options (pam-crawl's UrlGuard re-checks the connected peer address in
+ * CURLOPT_PREREQFUNCTION) and the answer is fulfilled. A refused URL fails with AccessDenied,
+ * a transfer error with Failed. Redirects are not followed here: the 3xx goes to Chrome,
+ * which requests the next URL through Fetch, and so through the guard, again.
+ *
+ * Transfers run concurrently on one curl multi handle that the engine drives from pump().
+ */
+final class GuardedNetwork
+{
+    /** a fulfilled body travels base64-encoded inside one CDP message */
+    public const int MAX_BODY_BYTES = 32 * 1024 * 1024;
+    public const int MAX_TRANSFERS = 32;
+
+    /** request headers curl writes itself (or that describe the hop, not the request) */
+    private const array DROPPED_REQUEST_HEADERS = [
+        'host', 'content-length', 'connection', 'keep-alive', 'proxy-connection', 'proxy-authorization',
+        'transfer-encoding', 'te', 'trailer', 'upgrade', 'accept-encoding', 'expect',
+    ];
+    /** response headers that no longer describe the body curl decoded */
+    private const array DROPPED_RESPONSE_HEADERS = [
+        'content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive', 'trailer',
+    ];
+
+    private ?\CurlMultiHandle $multi = null;
+    /** @var array<int, array{tab: Tab, requestId: string, handle: \CurlHandle, head: list<string>, body: string, overflow: bool}> */
+    private array $transfers = [];
+    /** @var list<array{Tab, array<string, mixed>}> paused requests waiting for a free transfer */
+    private array $waiting = [];
+
+    /**
+     * @param \Closure(string): mixed $check throws for a URL the page may not fetch
+     * @param array<int, mixed> $curlOptions applied last to every transfer
+     */
+    public function __construct(
+        private readonly \Closure $check,
+        private readonly array $curlOptions = [],
+        private readonly bool $verifyTls = true,
+        private readonly ?string $proxy = null,
+        private readonly float $timeout = 30.0,
+        private readonly int $maxBodyBytes = self::MAX_BODY_BYTES,
+    ) {
+    }
+
+    /**
+     * Fetch.requestPaused of $tab: fetch the request, or fail it when the guard refuses it.
+     *
+     * @param array<string, mixed> $paused
+     */
+    public function start(Tab $tab, array $paused): void
+    {
+        $requestId = $paused['requestId'] ?? null;
+        if (!is_string($requestId)) {
+            return;
+        }
+        $request = self::request($paused);
+        if ($request === null || !$this->allowed($request['url'])) {
+            $tab->fire('Fetch.failRequest', ['requestId' => $requestId, 'errorReason' => 'AccessDenied']);
+            return;
+        }
+        if (count($this->transfers) >= self::MAX_TRANSFERS) {
+            $this->waiting[] = [$tab, $paused];
+            return;
+        }
+        $this->launch($tab, $requestId, $request);
+    }
+
+    public function pending(): bool
+    {
+        return $this->transfers !== [] || $this->waiting !== [];
+    }
+
+    /** Moves the transfers forward and answers the finished ones. */
+    public function tick(): void
+    {
+        if ($this->multi === null || $this->transfers === []) {
+            $this->startWaiting();
+            return;
+        }
+        do {
+            $status = curl_multi_exec($this->multi, $running);
+        } while ($status === CURLM_CALL_MULTI_PERFORM);
+        while (($info = curl_multi_info_read($this->multi)) !== false) {
+            $handle = $info['handle'];
+            $id = spl_object_id($handle);
+            $transfer = $this->transfers[$id] ?? null;
+            unset($this->transfers[$id]);
+            curl_multi_remove_handle($this->multi, $handle);
+            if ($transfer === null) {
+                continue;
+            }
+            $tab = $transfer['tab'];
+            if ($info['result'] !== CURLE_OK || $transfer['overflow']) {
+                $tab->fire('Fetch.failRequest', ['requestId' => $transfer['requestId'], 'errorReason' => $transfer['overflow'] ? 'Aborted' : 'Failed']);
+                continue;
+            }
+            $tab->fire('Fetch.fulfillRequest', self::fulfillParams(
+                $transfer['requestId'],
+                (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE),
+                $transfer['head'],
+                $transfer['body'],
+            ));
+        }
+        $this->startWaiting();
+    }
+
+    /** Drops the transfers of a closed tab. */
+    public function forget(Tab $tab): void
+    {
+        foreach ($this->transfers as $id => $transfer) {
+            if ($transfer['tab'] === $tab) {
+                if ($this->multi !== null) {
+                    curl_multi_remove_handle($this->multi, $transfer['handle']);
+                }
+                unset($this->transfers[$id]);
+            }
+        }
+        $this->waiting = array_values(array_filter($this->waiting, static fn (array $w): bool => $w[0] !== $tab));
+    }
+
+    public function close(): void
+    {
+        foreach ($this->transfers as $transfer) {
+            if ($this->multi !== null) {
+                curl_multi_remove_handle($this->multi, $transfer['handle']);
+            }
+        }
+        $this->transfers = [];
+        $this->waiting = [];
+        if ($this->multi !== null) {
+            curl_multi_close($this->multi);
+            $this->multi = null;
+        }
+    }
+
+    /**
+     * The request of a Fetch.requestPaused event (pure; unit-tested).
+     *
+     * @param array<string, mixed> $paused
+     * @return array{url: string, method: string, headers: list<string>, body: ?string}|null
+     */
+    public static function request(array $paused): ?array
+    {
+        $request = is_array($paused['request'] ?? null) ? $paused['request'] : [];
+        $url = $request['url'] ?? null;
+        $method = strtoupper(is_string($request['method'] ?? null) ? $request['method'] : 'GET');
+        if (!is_string($url) || $url === '' || preg_match('/^[A-Z]{1,16}$/D', $method) !== 1) {
+            return null;
+        }
+        $headers = [];
+        foreach (is_array($request['headers'] ?? null) ? $request['headers'] : [] as $name => $value) {
+            if (!is_string($name) || !is_scalar($value) || in_array(strtolower($name), self::DROPPED_REQUEST_HEADERS, true)) {
+                continue;
+            }
+            $value = (string) $value;
+            if (preg_match('/[\r\n\0]/', $name.$value) === 1 || preg_match('/^[!#$%&\'*+.^_`|~0-9A-Za-z-]+$/D', $name) !== 1) {
+                continue;
+            }
+            $headers[] = $name.': '.$value;
+        }
+        $body = null;
+        if (is_array($request['postDataEntries'] ?? null)) {
+            $body = '';
+            foreach ($request['postDataEntries'] as $entry) {
+                $bytes = is_array($entry) && is_string($entry['bytes'] ?? null) ? base64_decode($entry['bytes'], true) : false;
+                $body .= is_string($bytes) ? $bytes : '';
+            }
+        } elseif (is_string($request['postData'] ?? null)) {
+            $body = $request['postData'];
+        }
+
+        return ['url' => $url, 'method' => $method, 'headers' => $headers, 'body' => $body];
+    }
+
+    /**
+     * Fetch.fulfillRequest parameters for a fetched response (pure; unit-tested). $head holds
+     * the header lines of the final response; the body is already decoded by curl.
+     *
+     * @param list<string> $head
+     * @return array<string, mixed>
+     */
+    public static function fulfillParams(string $requestId, int $status, array $head, string $body): array
+    {
+        $headers = [];
+        foreach ($head as $line) {
+            $colon = strpos($line, ':');
+            if ($colon === false || $colon === 0) {
+                continue;
+            }
+            $name = trim(substr($line, 0, $colon));
+            if (in_array(strtolower($name), self::DROPPED_RESPONSE_HEADERS, true)) {
+                continue;
+            }
+            $headers[] = ['name' => $name, 'value' => trim(substr($line, $colon + 1))];
+        }
+
+        return [
+            'requestId' => $requestId,
+            'responseCode' => $status >= 100 && $status <= 999 ? $status : 502,
+            'responseHeaders' => $headers,
+            'body' => base64_encode($body),
+        ];
+    }
+
+    private function allowed(string $url): bool
+    {
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        if ($scheme !== 'http' && $scheme !== 'https') {
+            return false;
+        }
+        try {
+            ($this->check)($url);
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /** @param array{url: string, method: string, headers: list<string>, body: ?string} $request */
+    private function launch(Tab $tab, string $requestId, array $request): void
+    {
+        $handle = curl_init();
+        $id = spl_object_id($handle);
+        $this->transfers[$id] = ['tab' => $tab, 'requestId' => $requestId, 'handle' => $handle, 'head' => [], 'body' => '', 'overflow' => false];
+        $options = [
+            CURLOPT_URL => $request['url'],
+            CURLOPT_CUSTOMREQUEST => $request['method'],
+            CURLOPT_HTTPHEADER => $request['headers'],
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_PROTOCOLS_STR => 'http,https',
+            CURLOPT_ACCEPT_ENCODING => '',
+            CURLOPT_NOSIGNAL => true,
+            CURLOPT_CONNECTTIMEOUT_MS => (int) (min($this->timeout, 15.0) * 1000),
+            CURLOPT_TIMEOUT_MS => (int) ($this->timeout * 1000),
+            CURLOPT_MAXFILESIZE_LARGE => $this->maxBodyBytes,
+            CURLOPT_SSL_VERIFYPEER => $this->verifyTls,
+            CURLOPT_SSL_VERIFYHOST => $this->verifyTls ? 2 : 0,
+            CURLOPT_HEADERFUNCTION => function (\CurlHandle $h, string $line) use ($id): int {
+                $trimmed = rtrim($line, "\r\n");
+                if (isset($this->transfers[$id])) {
+                    if (str_starts_with($trimmed, 'HTTP/')) {
+                        $this->transfers[$id]['head'] = []; // a new response (after 100 Continue)
+                    } elseif ($trimmed !== '') {
+                        $this->transfers[$id]['head'][] = $trimmed;
+                    }
+                }
+
+                return strlen($line);
+            },
+            CURLOPT_WRITEFUNCTION => function (\CurlHandle $h, string $data) use ($id): int {
+                if (!isset($this->transfers[$id])) {
+                    return 0;
+                }
+                if (strlen($this->transfers[$id]['body']) + strlen($data) > $this->maxBodyBytes) {
+                    $this->transfers[$id]['overflow'] = true;
+                    return 0;
+                }
+                $this->transfers[$id]['body'] .= $data;
+
+                return strlen($data);
+            },
+        ];
+        if ($request['method'] === 'HEAD') {
+            $options[CURLOPT_NOBODY] = true;
+        }
+        if ($request['body'] !== null && $request['method'] !== 'GET' && $request['method'] !== 'HEAD') {
+            $options[CURLOPT_POSTFIELDS] = $request['body'];
+        }
+        if ($this->proxy !== null) {
+            $options[CURLOPT_PROXY] = $this->proxy;
+        }
+        // the guard's options go last: nothing above may replace its peer-address check
+        curl_setopt_array($handle, array_replace($options, $this->curlOptions));
+        $this->multi ??= curl_multi_init();
+        curl_multi_add_handle($this->multi, $handle);
+    }
+
+    private function startWaiting(): void
+    {
+        while ($this->waiting !== [] && count($this->transfers) < self::MAX_TRANSFERS) {
+            [$tab, $paused] = array_shift($this->waiting);
+            if ($tab->closed) {
+                continue;
+            }
+            $requestId = $paused['requestId'] ?? null;
+            $request = self::request($paused);
+            if (is_string($requestId) && $request !== null) {
+                $this->launch($tab, $requestId, $request);
+            }
+        }
+    }
+}

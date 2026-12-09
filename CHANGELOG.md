@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+- URL guard for untrusted URLs (`BrowserConfig::$urlGuard`, `$guardCurlOptions`; from
+  `RenderOptions::$extra['urlGuard']`): Chrome starts with `--host-resolver-rules="MAP * ~NOTFOUND"`
+  and no WebRTC UDP of its own, and every request of a page is paused with `Fetch`, checked by
+  the guard and fetched with curl under the guard's curl options (`GuardedNetwork`). Before,
+  only the first URL was checked: a public name resolving to an internal address, a redirect,
+  a subresource, a `fetch()` or a WebSocket reached internal services from pam-crawl's
+  `/screenshot`, `/pdf` and `/execute_js`. Lightpanda and remote CDP browsers are unavailable
+  while a guard is set.
+
 ## [0.1.3] - 2026-12-02
 
 ### Changed

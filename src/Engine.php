@@ -32,8 +32,14 @@ abstract class Engine
     public ?Tab $capturing = null;
     private ?string $defaultUserAgent = null;
 
+    /** fetches every request of a guarded engine's pages (BrowserConfig::$urlGuard) */
+    public readonly ?GuardedNetwork $network;
+
     public function __construct(protected readonly BrowserConfig $config)
     {
+        $this->network = $config->urlGuard !== null
+            ? new GuardedNetwork($config->urlGuard, $config->guardCurlOptions, $config->verifyTls, $config->proxy, $config->guardTimeout)
+            : null;
     }
 
     /** 'chrome' | 'lightpanda' | 'remote' */
@@ -59,6 +65,7 @@ abstract class Engine
             return;
         }
         $tab->closed = true;
+        $this->network?->forget($tab);
         unset($this->tabs[self::tabKey($tab->client, $tab->sessionId)]);
         try {
             if (!$tab->client->closed()) {
@@ -74,6 +81,17 @@ abstract class Engine
 
     /** Wait for I/O on every connection, at most $timeout seconds. */
     public function pump(float $timeout): void
+    {
+        if ($this->network !== null && $this->network->pending()) {
+            // guarded fetches are in flight: keep both the CDP socket and curl moving
+            $this->network->tick();
+            $timeout = min($timeout, 0.005);
+        }
+        $this->pumpClients($timeout);
+        $this->network?->tick();
+    }
+
+    private function pumpClients(float $timeout): void
     {
         $clients = $this->clients();
         if ($clients === []) {
@@ -118,6 +136,7 @@ abstract class Engine
             return;
         }
         $this->closed = true;
+        $this->network?->close();
         try {
             $this->shutdown();
         } catch (\Throwable) {

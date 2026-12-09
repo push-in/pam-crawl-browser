@@ -173,6 +173,10 @@ final class Tab
             $this->fire('Fetch.failRequest', ['requestId' => $id, 'errorReason' => 'BlockedByClient']);
             return;
         }
+        if ($this->engine->network !== null) {
+            $this->engine->network->start($this, $p); // the URL guard decides; curl fetches
+            return;
+        }
         $this->fire('Fetch.continueRequest', ['requestId' => $id]);
     }
 }

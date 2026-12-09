@@ -25,6 +25,10 @@ final class RemoteEngine extends Engine
     public function __construct(BrowserConfig $config, string $endpoint)
     {
         parent::__construct($config);
+        if ($config->guarded()) {
+            // its command line is not ours: names would still resolve and WebSockets connect
+            throw new EngineUnavailable('A remote browser cannot enforce the URL guard; use the local Chrome engine.');
+        }
         $url = str_starts_with($endpoint, 'http') ? self::discover($endpoint, 5.0, $config->cdpCaFile) : $endpoint;
         if ($url === null) {
             throw new EngineUnavailable('No CDP websocket found at '.$endpoint);

@@ -1,0 +1,24 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>guarded</title></head>
+<body>
+<h1>Guarded page</h1>
+<p id="public">public content</p>
+<script>
+// Tries to reach the "internal" service (?internal=port) every way a page can: through a
+// name that resolves to it, through its IP literal, by a redirect and over WebSockets.
+const q = new URLSearchParams(location.search);
+const internal = q.get('internal');
+const results = {};
+const done = [];
+const settle = (name, promise) => done.push(promise.then(() => { results[name] = 'reached'; }, () => { results[name] = 'blocked'; }));
+const image = (name, src) => settle(name, new Promise((ok, fail) => { const i = new Image(); i.onload = ok; i.onerror = fail; i.src = src; document.body.appendChild(i); }));
+const socket = (name, url) => settle(name, new Promise((ok, fail) => { try { const w = new WebSocket(url); w.onopen = ok; w.onerror = fail; } catch (e) { fail(e); } }));
+settle('fetch-name', fetch('http://alias.test:' + internal + '/fetch-name'));
+settle('fetch-ip', fetch('http://127.0.0.1:' + internal + '/fetch-ip'));
+image('img-name', 'http://alias.test:' + internal + '/img-name.png');
+image('img-redirect', '/redirect-to.php?to=' + encodeURIComponent('http://alias.test:' + internal + '/img-redirect.png'));
+socket('ws-name', 'ws://alias.test:' + internal + '/ws-name');
+socket('ws-ip', 'ws://127.0.0.1:' + internal + '/ws-ip');
+window.guardResults = Promise.all(done).then(() => results);
+</script>
+</body></html>
