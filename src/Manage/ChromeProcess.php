@@ -8,6 +8,7 @@ use Pam\Crawl\Browser\Cdp\Client;
 use Pam\Crawl\Browser\Engine\ChromeEngine;
 use Pam\Crawl\Browser\Engine\RemoteEngine;
 use Pam\Crawl\Browser\Exception\EngineUnavailable;
+use Pam\Crawl\Browser\Support\ChromeDiagnostics;
 
 /**
  * A Chrome process with a fixed profile directory and remote-debugging port,
@@ -64,17 +65,27 @@ final class ChromeProcess
         for ($fd = 1; $fd <= 15; ++$fd) {
             $descriptors[$fd] = ['file', '/dev/null', 'a'];
         }
-        $handle = proc_open($command, $descriptors, $pipes);
-        if (!is_resource($handle)) {
-            throw new EngineUnavailable('Unable to launch Chrome.');
-        }
-        $pid = proc_get_status($handle)['pid'];
+        // stderr goes to a private file without a name (it is unlinked once open), read back only
+        // when the launch fails, to say why; never a pipe, which nobody would read afterwards
+        [$stderr, $reader] = self::stderrFile();
+        $descriptors[2] = $stderr;
         try {
-            [$actualPort, $ws] = self::awaitEndpoint($handle, $userDataDir, $port, $timeout);
-        } catch (\Throwable $e) {
-            proc_terminate($handle);
-            proc_close($handle);
-            throw $e;
+            $handle = proc_open($command, $descriptors, $pipes);
+            if (!is_resource($handle)) {
+                throw new EngineUnavailable('Unable to launch Chrome.');
+            }
+            $pid = proc_get_status($handle)['pid'];
+            try {
+                [$actualPort, $ws] = self::awaitEndpoint($handle, $userDataDir, $port, $timeout, $reader);
+            } catch (\Throwable $e) {
+                proc_terminate($handle);
+                proc_close($handle);
+                throw $e;
+            }
+        } finally {
+            // a running Chrome keeps its own descriptor of the file
+            fclose($stderr);
+            fclose($reader);
         }
         return new self($pid, $actualPort, $ws, $userDataDir, $headless, $executable, $detached ? null : $handle);
     }
@@ -106,6 +117,9 @@ final class ChromeProcess
         }
         if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
             $args[] = '--no-sandbox';
+        }
+        if (ChromeDiagnostics::wantsDefaultLogLevel($extraArgs)) {
+            $args[] = '--log-level=3';
         }
         foreach ($extraArgs as $arg) {
             if ($arg !== '' && !in_array($arg, $args, true)) {
@@ -237,14 +251,20 @@ final class ChromeProcess
 
     /**
      * @param resource $handle
+     * @param resource $stderr
      * @return array{int, string} port and browser websocket URL
      */
-    private static function awaitEndpoint($handle, string $userDataDir, int $port, float $timeout): array
+    private static function awaitEndpoint($handle, string $userDataDir, int $port, float $timeout, $stderr): array
     {
         $deadline = microtime(true) + max(1.0, $timeout);
         while (microtime(true) < $deadline) {
-            if (!proc_get_status($handle)['running']) {
-                throw new EngineUnavailable('Chrome exited during startup (is the profile already open in another Chrome?).');
+            $status = proc_get_status($handle);
+            if (!$status['running']) {
+                throw new EngineUnavailable(self::startupFailure(
+                    'Chrome exited during startup: '.ChromeDiagnostics::describeExit($status).'.',
+                    $stderr,
+                    ' Is the profile already open in another Chrome?',
+                ));
             }
             // Chrome writes DevToolsActivePort only for --remote-debugging-port=0; a fixed port is polled
             if ($port > 0) {
@@ -268,6 +288,58 @@ final class ChromeProcess
             }
             usleep(50_000);
         }
-        throw new EngineUnavailable('Chrome did not open its DevTools endpoint in time.');
+        throw new EngineUnavailable(self::startupFailure('Chrome did not open its DevTools endpoint in time.', $stderr));
+    }
+
+    /**
+     * $message, the end of Chrome's stderr, and the sandbox hint when that is the cause
+     * ($otherwise without stderr to explain it).
+     *
+     * @param resource $stderr
+     */
+    private static function startupFailure(string $message, $stderr, string $otherwise = ''): string
+    {
+        clearstatcache();
+        $stat = fstat($stderr);
+        $size = is_array($stat) ? $stat['size'] : 0;
+        $offset = max(0, $size - 65_536);
+        $output = $size > 0 && fseek($stderr, $offset) === 0 ? (string) stream_get_contents($stderr, 65_536) : '';
+        if ($offset > 0) {
+            $newline = strpos($output, "\n");
+            $output = $newline === false ? '' : substr($output, $newline + 1);
+        }
+        $tail = ChromeDiagnostics::tail($output);
+        if ($tail !== '') {
+            $message .= " Its stderr ended with:\n".$tail;
+        }
+        if (ChromeDiagnostics::isSandboxFailure($output)) {
+            return $message."\n".ChromeDiagnostics::SANDBOX_HINT;
+        }
+
+        return $tail === '' ? $message.$otherwise : $message;
+    }
+
+    /**
+     * A private temporary file (0600) for Chrome's stderr and a second handle to read it, so
+     * reading never moves Chrome's write offset; unlinked on POSIX once both are open.
+     *
+     * @return array{resource, resource}
+     */
+    private static function stderrFile(): array
+    {
+        $writer = tmpfile();
+        $path = $writer === false ? null : (stream_get_meta_data($writer)['uri'] ?? null);
+        $reader = is_string($path) ? @fopen($path, 'rb') : false;
+        if ($writer === false || $reader === false) {
+            if ($writer !== false) {
+                fclose($writer);
+            }
+            throw new EngineUnavailable('Unable to create a temporary file for Chrome\'s error output.');
+        }
+        if (PHP_OS_FAMILY !== 'Windows') {
+            @unlink((string) $path);
+        }
+
+        return [$writer, $reader];
     }
 }

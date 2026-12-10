@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-10
+
+### Fixed
+- A Chrome that dies before CDP says why. The managed browser (`crawl browser start`,
+  `crawl cdp`, `crawl profiles create`) reports how Chrome ended (`terminated by signal 6
+  (SIGABRT)` or the exit code) and the last 20 lines or 2 KiB of its stderr. Before, it said
+  only "Chrome exited during startup"; the engine said "exit code -1". The engine gets the
+  same report from pam-browser 1.1.2, now the minimum. The managed browser's stderr goes to a
+  private temporary file with no name on disk, instead of `/dev/null`.
+- When Chrome's sandbox cannot start (`setuid_sandbox_host`, `No usable sandbox`), the message
+  says so and points to the new "Chrome on Linux" section of the README: a Chrome with an
+  AppArmor profile, the `kernel.apparmor_restrict_unprivileged_userns` sysctl, or
+  `--no-sandbox` as a last resort. The package still adds `--no-sandbox` only as root.
+- The managed browser starts Chrome with `--log-level=3` unless `extraArgs` sets `--log-level`
+  or `--enable-logging`: at Chrome's default level a page can make it log errors in a loop,
+  into a file that lives as long as the browser.
+
 ## [0.1.7] - 2026-12-10
 
 ### Security
