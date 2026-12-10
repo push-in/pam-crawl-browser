@@ -16,8 +16,8 @@
 | Geolocation, iframe inlining | yes | no: routed to Chrome |
 | Downloads, persistent profiles | yes | no |
 
-`engine`: `auto` (default) uses Lightpanda when it is installed and the request
-needs nothing Lightpanda lacks, otherwise Chrome; `chrome`; `lightpanda`
+`engine`: `auto` (default) uses Chrome, and Lightpanda only when Chrome is not
+installed and the request needs nothing Lightpanda lacks; `chrome`; `lightpanda`
 (unsupported features and failed renders fall back to Chrome per request); or a
 CDP endpoint (`ws://`/`wss://host:port/devtools/browser/...` or `http://`/`https://host:9222`)
 of a browser you run yourself (never launched or killed by us).
@@ -35,6 +35,18 @@ process handles.
 The Chrome we launch speaks CDP over its pipe (`--remote-debugging-pipe`), which only
 the PHP process that started it holds: it opens no debugging port that other local
 accounts could drive, and it quits when that process dies, even from `SIGKILL`.
+
+Lightpanda has no such transport: the Lightpanda we launch serves CDP on a free port
+of 127.0.0.1, without authentication, for as long as it runs. Any account on the same
+machine (or a process sharing the loopback, such as a sidecar in the same pod) can
+connect to that port and drive it: read the pages it renders and the cookies of its
+session. That is why `auto` picks Chrome whenever Chrome is installed. Use
+`engine('lightpanda')` only where every local account is trusted.
+
+`chromeArgs` and `lightpandaArgs` come from `RenderOptions::$extra`, and go to the
+browser's command line as they are. A service that lets its users pass `RenderOptions`
+(or `extra`) lets them pass switches such as `--disable-web-security` or
+`--load-extension`: build `extra` on the server side, never from user input.
 
 ## Remote browsers over TLS
 

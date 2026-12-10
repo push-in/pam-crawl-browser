@@ -19,7 +19,8 @@ final readonly class BrowserConfig
     ];
 
     /**
-     * @param list<string> $chromeArgs extra Chrome command-line switches
+     * @param list<string> $chromeArgs extra Chrome command-line switches, passed as they are
+     *        (`--disable-web-security` and `--load-extension` included): never from user input
      * @param list<string> $gpuArgs
      * @param array<string, string> $gpuEnv environment for the Chrome process (only set when the file/driver exists)
      * @param list<string> $lightpandaArgs extra `lightpanda serve` options

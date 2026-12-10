@@ -154,9 +154,10 @@ final class ChromeRendererTest extends TestCase
             self::assertFileDoesNotExist($process->userDataDirectory.'/DevToolsActivePort');
             $cmdline = @file_get_contents('/proc/'.$pid.'/cmdline');
             if (is_string($cmdline)) {
+                // Never the whole command line in a failure message: it carries the profile path and any chromeArgs.
                 $arguments = explode("\0", $cmdline);
-                self::assertContains('--remote-debugging-pipe', $arguments);
-                self::assertSame([], preg_grep('/^--remote-debugging-(port|address)/', $arguments));
+                self::assertTrue(in_array('--remote-debugging-pipe', $arguments, true), 'Chrome runs without --remote-debugging-pipe');
+                self::assertSame([], array_values(preg_grep('/^--remote-debugging-(port|address)/', $arguments) ?: []), 'Chrome opens a debugging port');
             }
         } finally {
             $renderer->close();

@@ -44,7 +44,10 @@ per-request fallback from Lightpanda to Chrome.
 `screenshotHeightThreshold`, `downloadTimeout`, `maxCaptureEntries`, `chromePath`,
 `lightpandaPath`, `chromeArgs`, `lightpandaArgs`, `gpu`, `lightpandaCapture`,
 `fallbackToChrome`, `launchTimeout`, `networkBodies`, `networkBodyMaxBytes`,
-`networkBodyTotalBytes`, `networkBinaryBodies`, `cdpCaFile`.
+`networkBodyTotalBytes`, `networkBinaryBodies`, `cdpCaFile`. `chromeArgs` and
+`lightpandaArgs` reach the browser's command line as they are, `--disable-web-security`
+and `--load-extension` included: never fill `extra` from a user's input (see
+[Engines](engines.md)).
 
 Artifacts land in `$page->response->artifacts`: `renderer`, `js`, `jsBeforeWait`,
 `screenshot`, `screenshots` (chunks when ext-gd is missing), `pdf`, `mhtml`,

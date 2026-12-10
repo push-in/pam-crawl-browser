@@ -23,17 +23,28 @@ final class EngineTest extends TestCase
         self::assertNull(Engine::pausedRequestId(new MessageTooLarge(1, 1, '{"id":5,"result":{"requestId":"interception-job-7.0"')));
     }
 
-    public function testAutoPrefersLightpandaUnlessPixelsAreNeeded(): void
+    public function testAutoPrefersChromeOverItsPipeWhenBothAreInstalled(): void
+    {
+        // #421/#417: Lightpanda's CDP port has no authentication; Chrome's pipe is ours alone.
+        $plain = new RenderOptions();
+        self::assertSame('chrome', BrowserRenderer::selectEngine('auto', $plain, true));
+        self::assertSame('chrome', BrowserRenderer::selectEngine('auto', $plain, true, false, true));
+        self::assertSame('chrome', BrowserRenderer::selectEngine('auto', new RenderOptions(screenshot: true), true, true, true));
+        self::assertSame('lightpanda', BrowserRenderer::selectEngine('lightpanda', $plain, true, false, true), 'asked for by name, it still runs');
+    }
+
+    public function testAutoTakesLightpandaOnlyWithoutChromeAndUnlessPixelsAreNeeded(): void
     {
         $plain = new RenderOptions();
-        self::assertSame('lightpanda', BrowserRenderer::selectEngine('auto', $plain, true));
-        self::assertSame('chrome', BrowserRenderer::selectEngine('auto', $plain, false));
-        self::assertSame('chrome', BrowserRenderer::selectEngine('auto', new RenderOptions(screenshot: true), true));
-        self::assertSame('chrome', BrowserRenderer::selectEngine('auto', new RenderOptions(pdf: true), true));
-        self::assertSame('chrome', BrowserRenderer::selectEngine('auto', new RenderOptions(mhtml: true), true));
-        self::assertSame('chrome', BrowserRenderer::selectEngine('auto', new RenderOptions(userDataDir: '/tmp/p'), true));
-        self::assertSame('lightpanda', BrowserRenderer::selectEngine('auto', new RenderOptions(screenshot: true), true, true));
-        self::assertSame('chrome', BrowserRenderer::selectEngine('auto', new RenderOptions(processIframes: true), true));
+        $noChrome = static fn (RenderOptions $o, bool $lightpanda = true, bool $capture = false): string => BrowserRenderer::selectEngine('auto', $o, $lightpanda, $capture, false);
+        self::assertSame('lightpanda', $noChrome($plain));
+        self::assertSame('chrome', $noChrome($plain, false));
+        self::assertSame('chrome', $noChrome(new RenderOptions(screenshot: true)));
+        self::assertSame('chrome', $noChrome(new RenderOptions(pdf: true)));
+        self::assertSame('chrome', $noChrome(new RenderOptions(mhtml: true)));
+        self::assertSame('chrome', $noChrome(new RenderOptions(userDataDir: '/tmp/p')));
+        self::assertSame('lightpanda', $noChrome(new RenderOptions(screenshot: true), true, true));
+        self::assertSame('chrome', $noChrome(new RenderOptions(processIframes: true)));
         self::assertSame('chrome', BrowserRenderer::selectEngine('lightpanda', new RenderOptions(geolocation: ['latitude' => 1.0, 'longitude' => 2.0]), true));
     }
 

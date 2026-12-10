@@ -25,8 +25,9 @@ JavaScript runs, plus everything that needs a real browser (screenshots, PDF, cl
 
 - 🎯 **Only when needed.** `->render()` fetches over HTTP first and opens a browser only for
   app shells, bot walls and hosts it learned need JavaScript.
-- 🪶 **Lightweight by default.** [Lightpanda](https://lightpanda.io) renders SPAs with
-  **~42 MB for 8 tabs**; Chrome steps in for screenshots, PDF and MHTML.
+- 🪶 **Lightweight when you ask for it.** `engine('lightpanda')` renders SPAs with
+  [Lightpanda](https://lightpanda.io) in **~42 MB for 8 tabs**; Chrome steps in for
+  screenshots, PDF and MHTML.
 - 🧰 **Everything crawl4ai's browser does.** `js_code`, `wait_for`, full-page and virtual scroll,
   iframes and shadow DOM, consent/overlay removal, stealth, sessions, profiles, network and
   console capture, downloads, C4A-Script.
@@ -115,8 +116,11 @@ More scenarios — infinite scroll, logins in one tab, network capture, C4A-Scri
 | Screenshots, PDF, MHTML, geolocation | ↪ falls back to Chrome | ✅ (GPU accelerated) |
 | Profiles, downloads | — | ✅ |
 
-`engine('auto')` (default) picks Lightpanda when it is installed and nothing Chrome-only was
-requested, and retries a page in Chrome if Lightpanda fails. Remote browsers work too:
+`engine('auto')` (default) picks Chrome, which it drives over its own pipe, and Lightpanda
+only when Chrome is not installed. Lightpanda speaks CDP on a loopback port without
+authentication, so another account on the same machine can drive it while it runs: choose
+`engine('lightpanda')` on machines where you trust every local account. A page Lightpanda
+fails is retried in Chrome. Remote browsers work too:
 `->engine('ws://host:9222/devtools/browser/…')` (or `wss://`).
 
 ## A quick tour
