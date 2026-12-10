@@ -165,6 +165,35 @@ Crawl::url('https://example.com/account')->tab('alice')->get();
 | ⌨️ [CLI](docs/cli.md) | builtin browser, `crawl cdp`, profiles, `shrink` |
 | 🏗️ [Architecture and testing](docs/architecture.md) | how it works, running the tests |
 
+## Chrome on Linux
+
+Chrome runs inside its own sandbox, which on Linux needs either unprivileged user namespaces
+or the SUID helper `chrome-sandbox` (owned by root, mode 4755). Ubuntu 23.10 and later restrict
+user namespaces with AppArmor for binaries without a profile, and Chromium snapshots (Playwright,
+`setup-chrome` in CI) ship no SUID helper. There Chrome aborts at once, and the engine reports:
+
+```text
+Chrome failed to start: Chrome/Chromium exited before exposing CDP: terminated by signal 6 (SIGABRT). Its stderr ended with:
+[...:FATAL:sandbox/linux/suid/client/setuid_sandbox_host.cc:172] The SUID sandbox helper binary was found, but is not configured correctly. ...
+Chrome's sandbox could not start: on Linux without root it needs unprivileged user namespaces ...
+```
+
+Fix it on the host, in this order:
+
+1. **Use a Chrome with an AppArmor profile.** The `google-chrome-stable` package from Google's
+   repository installs one; distribution packages of Chromium do too.
+2. **Allow user namespaces** for unprivileged processes, on a host you control (a CI runner,
+   a VM): `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. Add it to
+   `/etc/sysctl.d/` to keep it after a reboot. This package's own CI does this.
+3. **Last resort:** `--no-sandbox` in `chromeArgs` (or `extraArgs` for the managed browser).
+   Without the sandbox, a page that exploits the renderer runs with your user's rights: keep it
+   for trusted pages, or inside a container that is itself the boundary. As root, the package
+   adds `--no-sandbox` itself, because Chrome refuses to run as root with the sandbox.
+
+A Chrome that exits during startup for another reason shows the end of its stderr too.
+Chrome starts with `--log-level=3` (fatal errors only), so a page cannot fill its error log;
+pass your own `--log-level` to change that.
+
 ## Untrusted URLs
 
 When the URL comes from someone else (an API, an MCP tool), set a URL guard: Chrome then

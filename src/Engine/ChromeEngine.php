@@ -10,6 +10,7 @@ use Pam\Crawl\Browser\BrowserConfig;
 use Pam\Crawl\Browser\Cdp\Client;
 use Pam\Crawl\Browser\Engine;
 use Pam\Crawl\Browser\Exception\EngineUnavailable;
+use Pam\Crawl\Browser\Support\ChromeDiagnostics;
 use Pam\Crawl\Browser\Tab;
 
 /** Google Chrome / Chromium launched by us (pam-browser BrowserProcess), CDP over its pipe, flattened tab sessions. */
@@ -75,7 +76,7 @@ final class ChromeEngine extends Engine
             );
         } catch (\Throwable $e) {
             $this->process?->close();
-            throw new EngineUnavailable('Chrome failed to start: '.$e->getMessage(), 0, $e);
+            throw new EngineUnavailable('Chrome failed to start: '.self::startupReport($e->getMessage()), 0, $e);
         } finally {
             self::restoreEnv($restore);
         }
@@ -168,6 +169,21 @@ final class ChromeEngine extends Engine
             return null;
         }
         return [rawurldecode($parts['user']), rawurldecode($parts['pass'] ?? '')];
+    }
+
+    /**
+     * pam-browser's report (1.1.2+ ends it with Chrome's stderr): a sandbox failure gets this
+     * package's hint, about BrowserConfig and the README, instead of pam-browser's, about its
+     * own LaunchOptions.
+     */
+    private static function startupReport(string $message): string
+    {
+        if (!ChromeDiagnostics::isSandboxFailure($message)) {
+            return $message;
+        }
+        $position = strpos($message, "\nChrome's sandbox could not start:");
+
+        return ($position === false ? $message : substr($message, 0, $position))."\n".ChromeDiagnostics::SANDBOX_HINT;
     }
 
     public static function locate(?string $path = null): ?string
