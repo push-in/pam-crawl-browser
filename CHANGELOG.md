@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-10
+
 ### Fixed
 - A Chrome that dies before CDP says why. The managed browser (`crawl browser start`,
   `crawl cdp`, `crawl profiles create`) reports how Chrome ended (`terminated by signal 6
