@@ -88,12 +88,53 @@ final class ChromeStartupDiagnosticsTest extends TestCase
         self::assertStringNotContainsString('LaunchOptions', $message);
     }
 
+    public function testAManagedChromeThatSaysWhyIsNotAskedAboutTheProfile(): void
+    {
+        $message = $this->managedLaunchFailure($this->fake('echo "Received signal 11 SEGV_MAPERR" >&2; exit 21'));
+
+        self::assertSame("Chrome exited during startup: exit code 21. Its stderr ended with:\nReceived signal 11 SEGV_MAPERR", $message);
+    }
+
+    public function testAHangingChromeWithoutAUsableSandboxGetsTheHintAtTheTimeout(): void
+    {
+        try {
+            ChromeProcess::launch($this->directory.'/managed', 0, true, chromePath: $this->fake('echo "No usable sandbox! Update your kernel" >&2; exec sleep 30'), timeout: 1.0)->stop();
+            self::fail('The fake Chrome started.');
+        } catch (EngineUnavailable $exception) {
+            $message = $exception->getMessage();
+        }
+
+        self::assertSame(
+            "Chrome did not open its DevTools endpoint in time. Its stderr ended with:\nNo usable sandbox! Update your kernel\n".ChromeDiagnostics::SANDBOX_HINT,
+            $message,
+        );
+    }
+
+    public function testOnlyTheEndOfALongStderrIsReadAndItStartsOnAWholeLine(): void
+    {
+        // 1 MiB of noise before the FATAL line: the report reads the last 64 KiB, from a line start
+        $chrome = $this->fake(sprintf(
+            'i=0; while [ $i -lt 10240 ]; do printf "%%0100d\n" $i; i=$((i+1)); done >&2; echo %s >&2; kill -ABRT $$',
+            escapeshellarg(self::SANDBOX_FATAL),
+        ));
+
+        $message = $this->managedLaunchFailure($chrome);
+
+        self::assertStringContainsString("\n".self::SANDBOX_FATAL."\n".ChromeDiagnostics::SANDBOX_HINT, $message);
+        $tail = explode("\n", substr($message, strpos($message, "Its stderr ended with:\n") + 23));
+        foreach (array_slice($tail, 0, -2) as $line) {
+            self::assertMatchesRegularExpression('/^\d{100}$/', $line, 'every noise line is whole');
+        }
+    }
+
     /** @return iterable<string, array{string, string}> */
     public static function tails(): iterable
     {
         yield 'colours and a carriage return' => ["\033[31mred\033[0m\r\nnext", "red\nnext"];
         yield 'last lines only' => [implode("\n", range(1, 50))."\n", implode("\n", range(31, 50))];
         yield 'not UTF-8' => ["caf\xE9", 'caf?'];
+        yield 'bare control characters' => ["bell\x07 back\x08space\x00 nul\x1B", 'bell backspace nul'];
+        yield 'C1 controls in UTF-8 (only the control goes)' => ["a\u{9B}31mb\u{85}c", 'a31mbc'];
     }
 
     #[DataProvider('tails')]
