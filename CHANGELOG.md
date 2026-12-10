@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-10
+
 ### Security
 - `engine('auto')`, the default, picks Chrome whenever Chrome is installed, and Lightpanda
   only when it is not. Lightpanda serves CDP on a loopback port without authentication,
