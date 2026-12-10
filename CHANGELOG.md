@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-10
+
+### Security
+- `engine('auto')`, the default, picks Chrome whenever Chrome is installed, and Lightpanda
+  only when it is not. Lightpanda serves CDP on a loopback port without authentication,
+  which any account on the same machine can connect to while it runs; the Chrome we
+  launch speaks CDP over its own pipe. It used to pick Lightpanda whenever it was
+  installed. `engine('lightpanda')` and `BrowserRenderer::lightpanda()` are unchanged; the
+  README and `docs/engines.md` say where to use them. `BrowserRenderer::selectEngine()`
+  takes Chrome's availability as a new last argument (default `true`).
+- The docs warn that `chromeArgs` and `lightpandaArgs` (`RenderOptions::$extra`) reach the
+  browser's command line as they are: a service must not fill them from user input.
+- The integration test that checks Chrome's command line no longer prints it when it
+  fails (it carries the profile path and any `chromeArgs`).
+
 ## [0.1.6] - 2026-12-09
 
 ### Security

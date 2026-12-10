@@ -70,10 +70,11 @@ final class BrowserRenderer implements Renderer
 
     /**
      * Which engine renders a request: 'chrome', 'lightpanda' or a CDP URL (pure; unit-tested).
-     * 'auto' = Lightpanda when installed and nothing needs pixels (screenshot, PDF, MHTML)
-     * or a Chrome profile; otherwise Chrome.
+     * 'auto' = Chrome, which we drive over its pipe; Lightpanda only when Chrome is not installed
+     * and nothing needs pixels (screenshot, PDF, MHTML) or a Chrome profile. Lightpanda speaks CDP
+     * on a loopback port without authentication, which other local accounts can reach.
      */
-    public static function selectEngine(string $engine, RenderOptions $o, bool $lightpandaAvailable, bool $lightpandaCapture = false): string
+    public static function selectEngine(string $engine, RenderOptions $o, bool $lightpandaAvailable, bool $lightpandaCapture = false, bool $chromeAvailable = true): string
     {
         if (preg_match('#^(ws|http)s?://#i', trim($engine)) === 1) {
             return trim($engine); // URLs keep their case (tokens in the query string)
@@ -84,7 +85,7 @@ final class BrowserRenderer implements Renderer
         return match ($engine) {
             'chrome', 'chromium' => 'chrome',
             'lightpanda' => $chromeOnly || !$lightpandaAvailable ? 'chrome' : 'lightpanda',
-            default => $lightpandaAvailable && !$chromeOnly && $o->userDataDir === null ? 'lightpanda' : 'chrome',
+            default => $lightpandaAvailable && !$chromeAvailable && !$chromeOnly && $o->userDataDir === null ? 'lightpanda' : 'chrome',
         };
     }
 
@@ -100,9 +101,10 @@ final class BrowserRenderer implements Renderer
         $config = $this->launched ??= ($this->config ?? BrowserConfig::fromOptions($options));
         $engineName = $this->engine ?? $options->engine;
         $lightpandaOk = $this->lightpanda !== null || LightpandaEngine::locate($config->lightpandaPath) !== null;
+        $chromeOk = $this->chrome !== null || ChromeEngine::locate($config->chromePath) !== null;
         $queue = [];
         foreach ($requests as $request) {
-            $engine = self::selectEngine($engineName, $options, $lightpandaOk, $config->lightpandaCapture);
+            $engine = self::selectEngine($engineName, $options, $lightpandaOk, $config->lightpandaCapture, $chromeOk);
             // with a URL guard only the local Chrome engine can keep pages off the network
             $queue[] = ['request' => $request, 'engine' => $config->guarded() && $engine === 'lightpanda' ? 'chrome' : $engine, 'attempt' => 0];
         }
