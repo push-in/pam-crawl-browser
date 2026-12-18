@@ -55,8 +55,8 @@ pam composer require pushinbr/pam-crawl pushinbr/pam-crawl-browser
 ```
 
 You also need a browser: Google Chrome or Chromium (`/usr/bin/google-chrome`, or Playwright's
-Chromium) and, optionally, the Lightpanda binary at `~/.local/share/pam-crawl/bin/lightpanda`
-(see [Engines](docs/engines.md)).
+Chromium) and, optionally, the Lightpanda binary (1.0.2 or newer) at
+`~/.local/share/pam-crawl/bin/lightpanda` (see [Engines](docs/engines.md)).
 
 ### 3. Create `example.php`
 
@@ -116,11 +116,10 @@ More scenarios — infinite scroll, logins in one tab, network capture, C4A-Scri
 | Screenshots, PDF, MHTML, geolocation | ↪ falls back to Chrome | ✅ (GPU accelerated) |
 | Profiles, downloads | — | ✅ |
 
-`engine('auto')` (default) picks Chrome, which it drives over its own pipe, and Lightpanda
-only when Chrome is not installed. Lightpanda speaks CDP on a loopback port without
-authentication, so another account on the same machine can drive it while it runs: choose
-`engine('lightpanda')` on machines where you trust every local account. A page Lightpanda
-fails is retried in Chrome. Remote browsers work too:
+`engine('auto')` (default) picks Chrome, and Lightpanda only when Chrome is not installed.
+Neither listens on a port: Chrome speaks CDP over its own pipe, and Lightpanda over a Unix
+socket in a directory only your user can enter. A page Lightpanda fails is retried in
+Chrome. Remote browsers work too:
 `->engine('ws://host:9222/devtools/browser/…')` (or `wss://`).
 
 ## A quick tour

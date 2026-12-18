@@ -71,8 +71,7 @@ final class BrowserRenderer implements Renderer
     /**
      * Which engine renders a request: 'chrome', 'lightpanda' or a CDP URL (pure; unit-tested).
      * 'auto' = Chrome, which we drive over its pipe; Lightpanda only when Chrome is not installed
-     * and nothing needs pixels (screenshot, PDF, MHTML) or a Chrome profile. Lightpanda speaks CDP
-     * on a loopback port without authentication, which other local accounts can reach.
+     * and nothing needs pixels (screenshot, PDF, MHTML) or a Chrome profile.
      */
     public static function selectEngine(string $engine, RenderOptions $o, bool $lightpandaAvailable, bool $lightpandaCapture = false, bool $chromeAvailable = true): string
     {

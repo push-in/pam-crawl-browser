@@ -10,6 +10,7 @@ use Pam\Crawl\Browser\BrowserRenderer;
 use Pam\Crawl\Browser\Engine;
 use Pam\Crawl\Browser\Engine\ChromeEngine;
 use Pam\Crawl\Browser\Engine\LightpandaEngine;
+use Pam\Crawl\Browser\Exception\EngineUnavailable;
 use Pam\Crawl\Render\RenderOptions;
 use PHPUnit\Framework\TestCase;
 
@@ -25,7 +26,7 @@ final class EngineTest extends TestCase
 
     public function testAutoPrefersChromeOverItsPipeWhenBothAreInstalled(): void
     {
-        // #421/#417: Lightpanda's CDP port has no authentication; Chrome's pipe is ours alone.
+        // #421: auto keeps preferring Chrome, which needs nothing Lightpanda lacks
         $plain = new RenderOptions();
         self::assertSame('chrome', BrowserRenderer::selectEngine('auto', $plain, true));
         self::assertSame('chrome', BrowserRenderer::selectEngine('auto', $plain, true, false, true));
@@ -86,13 +87,65 @@ final class EngineTest extends TestCase
 
     public function testLightpandaArguments(): void
     {
-        $args = LightpandaEngine::arguments('/bin/lightpanda', 9333, new BrowserConfig(proxy: 'http://u:p@proxy:8080', verifyTls: false, lightpandaArgs: ['--obey-robots']));
-        self::assertSame(['/bin/lightpanda', 'serve', '--host', '127.0.0.1', '--port', '9333'], array_slice($args, 0, 6));
+        $args = LightpandaEngine::arguments('/bin/lightpanda', '/tmp/pam-crawl-lightpanda-x/cdp.sock', new BrowserConfig(proxy: 'http://u:p@proxy:8080', verifyTls: false, lightpandaArgs: ['--obey-robots']));
+        self::assertSame(['/bin/lightpanda', 'serve', '--unix-socket', '/tmp/pam-crawl-lightpanda-x/cdp.sock'], array_slice($args, 0, 4));
+        // #417: CDP without authentication never goes on a TCP port
+        self::assertNotContains('--host', $args);
+        self::assertNotContains('--port', $args);
         self::assertContains('--http-proxy', $args);
         self::assertContains('http://u:p@proxy:8080', $args);
         self::assertContains('--insecure-disable-tls-host-verification', $args);
         self::assertContains('--cdp-allow-timezone-override', $args);
         self::assertSame('--obey-robots', $args[count($args) - 1]);
+    }
+
+    public function testLightpandaSocketDirectoryIsNewAndPrivate(): void
+    {
+        if (!function_exists('posix_geteuid')) {
+            self::markTestSkipped('POSIX ownership only');
+        }
+        $base = sys_get_temp_dir().'/pam-crawl-base-'.bin2hex(random_bytes(4));
+        mkdir($base, 0755);
+        $old = umask(0);
+        try {
+            $one = LightpandaEngine::privateDirectory($base);
+            $two = LightpandaEngine::privateDirectory($base);
+            self::assertNotSame($one, $two);
+            foreach ([$one, $two] as $dir) {
+                self::assertSame($base, dirname($dir));
+                $stat = lstat($dir);
+                self::assertIsArray($stat);
+                self::assertSame(0700, $stat['mode'] & 0777, 'even with umask 0');
+                self::assertSame(posix_geteuid(), $stat['uid']);
+                self::assertLessThan(104, strlen($dir.'/cdp.sock'));
+            }
+        } finally {
+            umask($old);
+            foreach (glob($base.'/*') ?: [] as $dir) {
+                rmdir($dir);
+            }
+            rmdir($base);
+        }
+    }
+
+    public function testLightpandaSocketDirectoryFallsBackToTmpWhenTheBaseCannotHoldTheSocket(): void
+    {
+        // sockaddr_un holds 104 bytes on macOS, and Lightpanda refuses ':' in the path
+        foreach (['/'.str_repeat('a', 60), '/var/tmp/x:y'] as $base) {
+            $dir = LightpandaEngine::privateDirectory($base);
+            try {
+                self::assertSame('/tmp', dirname($dir));
+            } finally {
+                rmdir($dir);
+            }
+        }
+    }
+
+    public function testLightpandaSocketDirectoryNeedsAWritableBase(): void
+    {
+        $this->expectException(EngineUnavailable::class);
+        $this->expectExceptionMessage('Unable to create a private directory for the Lightpanda socket in /nonexistent-pam-crawl');
+        LightpandaEngine::privateDirectory('/nonexistent-pam-crawl');
     }
 
     public function testConfigFromRenderOptions(): void
