@@ -166,9 +166,20 @@ final class GuardedNetworkTest extends TestCase
             $network->tick();
             $client = @stream_socket_accept($server, 0.01);
             if ($client !== false) {
+                // newer libcurl writes the request on a later curl_multi_exec() than the connect:
+                // keep ticking while the head arrives instead of blocking on the socket
+                stream_set_blocking($client, false);
                 $head = '';
-                while (!str_contains($head, "\r\n\r\n") && ($chunk = fread($client, 4096)) !== false && $chunk !== '') {
+                while (!str_contains($head, "\r\n\r\n") && !feof($client) && microtime(true) < $deadline) {
+                    $network->tick();
+                    $chunk = fread($client, 4096);
+                    if ($chunk === false) {
+                        break;
+                    }
                     $head .= $chunk;
+                    if ($chunk === '') {
+                        usleep(1000);
+                    }
                 }
                 preg_match('/^host: *(\S+)/mi', $head, $match);
                 $host = $match[1] ?? null;
