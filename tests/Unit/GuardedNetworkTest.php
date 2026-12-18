@@ -138,6 +138,54 @@ final class GuardedNetworkTest extends TestCase
         $network->close();
     }
 
+    public function testTheGuardsOptionsPinTheTransferAndARefusedUrlNeverConnects(): void
+    {
+        $server = stream_socket_server('tcp://127.0.0.1:0', $errno, $error);
+        self::assertIsResource($server, $error ?? 'cannot listen');
+        $address = (string) stream_socket_get_name($server, false);
+        $port = substr($address, strrpos($address, ':') + 1);
+        [$tab, $sent] = self::tab();
+        // like pam-crawl's UrlGuard::pin(): pinned.test exists in no DNS, the guard hands curl its checked address
+        $network = new GuardedNetwork(static function (string $url) use ($port): array {
+            if (parse_url($url, PHP_URL_HOST) !== 'pinned.test') {
+                throw new \InvalidArgumentException('refused');
+            }
+
+            return [CURLOPT_RESOLVE => ['pinned.test:' . $port . ':127.0.0.1']];
+        });
+
+        $network->start($tab, ['requestId' => 'refused', 'request' => ['url' => 'http://inside.test:' . $port . '/', 'method' => 'GET']]);
+        self::assertSame([['Fetch.failRequest', 'refused', 'AccessDenied']], self::fired($sent));
+        self::assertFalse($network->pending());
+        self::assertFalse(@stream_socket_accept($server, 0.2), 'a refused URL reached the socket');
+
+        $network->start($tab, ['requestId' => 'pinned', 'request' => ['url' => 'http://pinned.test:' . $port . '/page', 'method' => 'GET']]);
+        $deadline = microtime(true) + 10;
+        $host = null;
+        while ($network->pending() && microtime(true) < $deadline) {
+            $network->tick();
+            $client = @stream_socket_accept($server, 0.01);
+            if ($client !== false) {
+                $head = '';
+                while (!str_contains($head, "\r\n\r\n") && ($chunk = fread($client, 4096)) !== false && $chunk !== '') {
+                    $head .= $chunk;
+                }
+                preg_match('/^host: *(\S+)/mi', $head, $match);
+                $host = $match[1] ?? null;
+                fwrite($client, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+                fclose($client);
+            }
+        }
+        $network->close();
+
+        self::assertSame('pinned.test:' . $port, $host, 'Host keeps the name');
+        $last = $sent[count($sent) - 1];
+        $params = is_array($last['params'] ?? null) ? $last['params'] : [];
+        self::assertSame('Fetch.fulfillRequest', $last['method'] ?? null);
+        self::assertSame(200, $params['responseCode'] ?? null);
+        self::assertSame(base64_encode('ok'), $params['body'] ?? null);
+    }
+
     public function testRequestBodiesCountAgainstTheMemoryBoundUntilTheirTransferEnds(): void
     {
         [$tab, $sent] = self::tab();

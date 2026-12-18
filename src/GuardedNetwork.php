@@ -11,7 +11,10 @@ namespace Pam\Crawl\Browser;
  * which also stops WebSockets, IP literals included). Every request a page makes is paused
  * by Fetch and handed to start(): the URL goes through the guard, then curl fetches it with
  * the guard's curl options (pam-crawl's UrlGuard re-checks the connected peer address in
- * CURLOPT_PREREQFUNCTION) and the answer is fulfilled. A refused URL fails with AccessDenied,
+ * CURLOPT_PREREQFUNCTION) and the answer is fulfilled. When the guard returns curl options for
+ * the URL (pam-crawl 0.1.5+: UrlGuard::pin() resolves the host, checks every address and returns
+ * CURLOPT_RESOLVE), they apply to that transfer last, so curl connects only to the address the
+ * guard checked. A refused URL fails with AccessDenied,
  * a transfer error with Failed. Redirects are not followed here: the 3xx goes to Chrome,
  * which requests the next URL through Fetch, and so through the guard, again.
  *
@@ -45,13 +48,14 @@ final class GuardedNetwork
     private ?\CurlMultiHandle $multi = null;
     /** @var array<int, array{tab: Tab, requestId: string, handle: \CurlHandle, head: list<string>, body: string, sent: int, overflow: bool}> */
     private array $transfers = [];
-    /** @var list<array{Tab, string, array{url: string, method: string, headers: list<string>, body: ?string}}> paused requests waiting for a free transfer */
+    /** @var list<array{Tab, string, array{url: string, method: string, headers: list<string>, body: ?string}, array<int, mixed>}> paused requests waiting for a free transfer, with the guard's options */
     private array $waiting = [];
     /** body bytes held: request bodies of waiting and running transfers, response bodies received so far */
     private int $buffered = 0;
 
     /**
-     * @param \Closure(string): mixed $check throws for a URL the page may not fetch
+     * @param \Closure(string): mixed $check throws \InvalidArgumentException for a URL the page may
+     *        not fetch; an array it returns holds curl options for that transfer, applied last
      * @param array<int, mixed> $curlOptions applied last to every transfer
      */
     public function __construct(
@@ -77,7 +81,8 @@ final class GuardedNetwork
             return;
         }
         $request = self::request($paused);
-        if ($request === null || !$this->allowed($request['url'])) {
+        $pin = $request === null ? null : $this->guard($request['url']);
+        if ($request === null || $pin === null) {
             $tab->fire('Fetch.failRequest', ['requestId' => $requestId, 'errorReason' => 'AccessDenied']);
             return;
         }
@@ -90,10 +95,10 @@ final class GuardedNetwork
         }
         $this->buffered += $size; // until the transfer ends
         if ($saturated) {
-            $this->waiting[] = [$tab, $requestId, $request];
+            $this->waiting[] = [$tab, $requestId, $request, $pin];
             return;
         }
-        $this->launch($tab, $requestId, $request);
+        $this->launch($tab, $requestId, $request, $pin);
     }
 
     public function pending(): bool
@@ -244,23 +249,31 @@ final class GuardedNetwork
         ];
     }
 
-    private function allowed(string $url): bool
+    /**
+     * The guard's curl options for $url ([] when it returns none), or null when it refuses it.
+     *
+     * @return array<int, mixed>|null
+     */
+    private function guard(string $url): ?array
     {
         $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
         if ($scheme !== 'http' && $scheme !== 'https') {
-            return false;
+            return null;
         }
         try {
-            ($this->check)($url);
+            $options = ($this->check)($url);
         } catch (\InvalidArgumentException) {
-            return false;
+            return null;
         }
 
-        return true;
+        return is_array($options) ? $options : [];
     }
 
-    /** @param array{url: string, method: string, headers: list<string>, body: ?string} $request */
-    private function launch(Tab $tab, string $requestId, array $request): void
+    /**
+     * @param array{url: string, method: string, headers: list<string>, body: ?string} $request
+     * @param array<int, mixed> $pin the guard's options for this URL
+     */
+    private function launch(Tab $tab, string $requestId, array $request, array $pin): void
     {
         $handle = curl_init();
         $id = spl_object_id($handle);
@@ -319,8 +332,8 @@ final class GuardedNetwork
         if ($this->proxy !== null) {
             $options[CURLOPT_PROXY] = $this->proxy;
         }
-        // the guard's options go last: nothing above may replace its peer-address check
-        curl_setopt_array($handle, array_replace($options, $this->curlOptions));
+        // the guard's options go last: nothing above may replace its address checks
+        curl_setopt_array($handle, array_replace($options, $this->curlOptions, $pin));
         $this->multi ??= curl_multi_init();
         curl_multi_add_handle($this->multi, $handle);
     }
@@ -328,12 +341,12 @@ final class GuardedNetwork
     private function startWaiting(): void
     {
         while ($this->waiting !== [] && count($this->transfers) < self::MAX_TRANSFERS) {
-            [$tab, $requestId, $request] = array_shift($this->waiting);
+            [$tab, $requestId, $request, $pin] = array_shift($this->waiting);
             if ($tab->closed) {
                 $this->buffered -= strlen($request['body'] ?? '');
                 continue;
             }
-            $this->launch($tab, $requestId, $request);
+            $this->launch($tab, $requestId, $request, $pin);
         }
     }
 }

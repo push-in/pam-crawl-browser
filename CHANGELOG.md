@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+- The guarded network applies the curl options the URL guard returns for a URL to that
+  transfer, last. With pushinbr/pam-crawl 0.1.6 or newer, `UrlGuard::pin()` returns
+  `CURLOPT_RESOLVE` with the address it checked, so a page's request to a name that
+  resolves inside never gets a TCP connection, and a DNS answer that changes after the
+  check is never used (push-in/pam-team#251). With an older pam-crawl nothing changes: the
+  connected-address check still refuses such a request, after connecting.
+
 ## [0.1.8] - 2026-12-10
 
 ### Fixed
