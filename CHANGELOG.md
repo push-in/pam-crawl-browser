@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-18
+
 ### Security
 - The guarded network applies the curl options the URL guard returns for a URL to that
   transfer, last. With pushinbr/pam-crawl 0.1.6 or newer, `UrlGuard::pin()` returns
