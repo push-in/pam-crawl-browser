@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+- The Lightpanda engine no longer opens a TCP port. It starts `lightpanda serve
+  --unix-socket` with the socket in a new directory that only the current user can enter
+  (mode 0700, under the system temporary directory), and speaks CDP over that socket.
+  Before, Lightpanda served CDP without authentication on a free port of 127.0.0.1: any
+  local account, or a process sharing the loopback, could drive it while it ran (the
+  pages it rendered, the cookies of its session), and could take the port in the moment
+  between the engine picking it and Lightpanda binding it (push-in/pam-team#417).
+
+### Changed
+- `engine('lightpanda')` needs Lightpanda 1.0.2 or newer, the first release with
+  `--unix-socket`; with an older one it fails at start-up with a message that says so.
+  `lightpandaArgs` can no longer set `--host` or `--port`.
+- `LightpandaEngine::arguments()` takes the socket path instead of a port number.
+
 ## [0.1.9] - 2026-12-18
 
 ### Security

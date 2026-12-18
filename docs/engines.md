@@ -5,7 +5,7 @@
 | | Chrome | Lightpanda |
 |---|---|---|
 | What | Google Chrome / Chromium, headless | [Lightpanda](https://lightpanda.io), no rendering engine |
-| Found at | `/usr/bin/google-chrome`, Playwright's Chromium, `PATH`, `PAM_CRAWL_CHROME` | `~/.local/share/pam-crawl/bin/lightpanda`, `PATH`, `PAM_CRAWL_LIGHTPANDA` |
+| Found at | `/usr/bin/google-chrome`, Playwright's Chromium, `PATH`, `PAM_CRAWL_CHROME` | `~/.local/share/pam-crawl/bin/lightpanda`, `PATH`, `PAM_CRAWL_LIGHTPANDA` (1.0.2 or newer) |
 | SPA render (fixture, warm) | 0.85 s | 0.84 s |
 | 16 SPAs, 8 tabs | 1.9 s | 1.7 s |
 | Memory (PSS, 1 tab / 8 tabs) | 355 MB / 469 MB (21 processes) | 23 MB / 42 MB (1 process) |
@@ -36,12 +36,16 @@ The Chrome we launch speaks CDP over its pipe (`--remote-debugging-pipe`), which
 the PHP process that started it holds: it opens no debugging port that other local
 accounts could drive, and it quits when that process dies, even from `SIGKILL`.
 
-Lightpanda has no such transport: the Lightpanda we launch serves CDP on a free port
-of 127.0.0.1, without authentication, for as long as it runs. Any account on the same
-machine (or a process sharing the loopback, such as a sidecar in the same pod) can
-connect to that port and drive it: read the pages it renders and the cookies of its
-session. That is why `auto` picks Chrome whenever Chrome is installed. Use
-`engine('lightpanda')` only where every local account is trusted.
+Lightpanda's CDP has no authentication either, so the Lightpanda we launch never
+listens on a TCP port: it runs `lightpanda serve --unix-socket`, with the socket in a
+new directory under the system temporary directory (`pam-crawl-lightpanda-<random>`)
+that is created with mode 0700. Other local accounts, and processes that share the
+loopback such as a sidecar in the same pod, can neither connect to it nor put a socket
+of their own in its place. `close()` removes the socket and the directory, also when
+Lightpanda was killed. This needs Lightpanda 1.0.2 or newer, the first release with
+`--unix-socket`; an older one exits at start-up and the engine says so.
+`lightpandaArgs` must not set `--host` or `--port`: Lightpanda refuses them next to
+`--unix-socket`. `auto` still prefers Chrome, which needs nothing Lightpanda lacks.
 
 `chromeArgs` and `lightpandaArgs` come from `RenderOptions::$extra`, and go to the
 browser's command line as they are. A service that lets its users pass `RenderOptions`
