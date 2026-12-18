@@ -12,7 +12,7 @@ namespace Pam\Crawl\Browser;
  * by Fetch and handed to start(): the URL goes through the guard, then curl fetches it with
  * the guard's curl options (pam-crawl's UrlGuard re-checks the connected peer address in
  * CURLOPT_PREREQFUNCTION) and the answer is fulfilled. When the guard returns curl options for
- * the URL (pam-crawl 0.1.5+: UrlGuard::pin() resolves the host, checks every address and returns
+ * the URL (pam-crawl 0.1.6+: UrlGuard::pin() resolves the host, checks every address and returns
  * CURLOPT_RESOLVE), they apply to that transfer last, so curl connects only to the address the
  * guard checked. A refused URL fails with AccessDenied,
  * a transfer error with Failed. Redirects are not followed here: the 3xx goes to Chrome,
