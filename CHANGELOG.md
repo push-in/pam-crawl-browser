@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+- Requires pushinbr/pam-crawl 0.1.6 or newer (was 0.1.3). That release's `UrlGuard::pin()`
+  makes every request a page makes connect only to the address the guard checked, and
+  composer now always installs it with this plugin (push-in/pam-team#880).
+
 ## [0.1.9] - 2026-12-18
 
 ### Security
