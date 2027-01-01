@@ -13,7 +13,7 @@ All notable changes to this project are documented here. The format follows
   Before, Lightpanda served CDP without authentication on a free port of 127.0.0.1: any
   local account, or a process sharing the loopback, could drive it while it ran (the
   pages it rendered, the cookies of its session), and could take the port in the moment
-  between the engine picking it and Lightpanda binding it (push-in/pam-team#417).
+  between the engine picking it and Lightpanda binding it.
 
 ### Changed
 - `engine('lightpanda')` needs Lightpanda 1.0.2 or newer, the first release with
@@ -28,7 +28,7 @@ All notable changes to this project are documented here. The format follows
   transfer, last. With pushinbr/pam-crawl 0.1.6 or newer, `UrlGuard::pin()` returns
   `CURLOPT_RESOLVE` with the address it checked, so a page's request to a name that
   resolves inside never gets a TCP connection, and a DNS answer that changes after the
-  check is never used (push-in/pam-team#251). With an older pam-crawl nothing changes: the
+  check is never used. With an older pam-crawl nothing changes: the
   connected-address check still refuses such a request, after connecting.
 
 ## [0.1.8] - 2026-12-10

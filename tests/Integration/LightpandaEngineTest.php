@@ -11,7 +11,7 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * The Lightpanda engine against tests/support/fake-lightpanda.php, which follows the
- * `serve --unix-socket` rules of Lightpanda 1.0.2+ (push-in/pam-team#417): CDP has no
+ * `serve --unix-socket` rules of Lightpanda 1.0.2+: CDP has no
  * authentication there, so it must never be reachable on a TCP port.
  */
 final class LightpandaEngineTest extends TestCase
